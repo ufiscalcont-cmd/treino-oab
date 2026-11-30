@@ -146,6 +146,7 @@
     if (/Email not confirmed/i.test(m)) return 'Confirme o e-mail pelo link enviado antes de entrar.';
     if (/User already registered/i.test(m)) return 'Esse e-mail já tem cadastro. Use "Entrar".';
     if (/Password should be at least/i.test(m)) return 'A senha precisa ter pelo menos 8 caracteres.';
+    if (/email rate limit|over_email_send_rate_limit/i.test(m + ' ' + (err && err.code))) return 'O cadastro não foi concluído: o servidor atingiu o limite de e-mails de confirmação por hora. Tente de novo mais tarde ou avise o responsável pela ferramenta.';
     if (/rate limit|too many/i.test(m)) return 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.';
     if (/Failed to fetch|NetworkError/i.test(m)) return 'Sem conexão com o servidor. Verifique a internet.';
     return esc(m);
