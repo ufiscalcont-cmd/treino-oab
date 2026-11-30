@@ -180,7 +180,7 @@
       var a = document.createElement('a'); a.href = '#admin'; a.dataset.r = 'admin'; a.textContent = 'Alunos';
       nav.insertBefore(a, nav.querySelector('[data-r=config]'));
     }
-    var s = document.createElement('script'); s.src = 'js/app.js?v=6'; document.body.appendChild(s);
+    var s = document.createElement('script'); s.src = 'js/app.js?v=7'; document.body.appendChild(s);
   }
 
   async function iniciar() {

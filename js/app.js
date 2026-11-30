@@ -66,7 +66,32 @@
   function registrar(id, ok) {
     const s = S.stats[id] || (S.stats[id] = { t: 0, a: 0 });
     s.t++; if (ok) s.a++; s.u = ok ? 1 : 0; s.d = Date.now();
+    USO.somar(1, ok ? 1 : 0, 0);
   }
+
+  /* ---------- contagem de uso enviada ao servidor (vista pelo administrador) ---------- */
+  const USO = {
+    k: 'oab2027:usoPend', t: null, enviando: false,
+    ler() { try { return Object.assign({ r: 0, a: 0, s: 0 }, JSON.parse(localStorage.getItem(this.k) || '{}')); } catch (e) { return { r: 0, a: 0, s: 0 }; } },
+    gravar(v) { try { localStorage.setItem(this.k, JSON.stringify(v)); } catch (e) { /* ignora */ } },
+    somar(r, a, s) { const p = this.ler(); p.r += r; p.a += a; p.s += s; this.gravar(p); clearTimeout(this.t); this.t = setTimeout(() => this.enviar(), 4000); },
+    async enviar() {
+      const sb = window.ACESSO && window.ACESSO.sb; if (!sb || this.enviando) return;
+      this.enviando = true;
+      try {
+        let p = this.ler();
+        while (p.r > 0 || p.s > 0) {
+          const r = Math.min(p.r, 300), a = Math.min(p.a, r), s = Math.min(p.s, 5);
+          const res = await sb.rpc('registrar_uso', { p_resolvidas: r, p_acertos: a, p_simulados: s });
+          if (res.error) break;
+          p = this.ler(); p.r -= r; p.a = Math.max(0, p.a - a); p.s -= s; this.gravar(p);
+        }
+      } catch (e) { /* tenta de novo depois */ }
+      this.enviando = false;
+    }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') USO.enviar(); });
+  setTimeout(() => USO.enviar(), 3000);
 
   /* ---------- formatação ---------- */
   const fmtData = iso => { const [a, m, d] = iso.split('-'); return `${d}/${m}/${a}`; };
@@ -194,17 +219,21 @@
     app.innerHTML = '<section class="painel"><h1>Alunos</h1><p class="mudo">Carregando…</p></section>';
     const r = await AC.sb.from('perfis').select('id,email,nome,status,criado_em,atualizado_em').order('criado_em', { ascending: false });
     if (r.error) { app.innerHTML = `<section class="painel"><h1>Alunos</h1><p class="txt-nok">${esc(r.error.message)}</p></section>`; return; }
+    const ru = await AC.sb.from('uso').select('user_id,resolvidas,acertos,simulados,ultimo_uso');
+    const U = Object.fromEntries((ru.data || []).map(x => [x.user_id, x]));
+    const tot = (ru.data || []).reduce((t, x) => ({ r: t.r + x.resolvidas, a: t.a + x.acertos, s: t.s + x.simulados }), { r: 0, a: 0, s: 0 });
     const lista = r.data, filtro = sessionStorage.getItem('admFiltro') || 'pendente';
     const cont = s => lista.filter(x => x.status === s).length;
     const ver = filtro === 'todos' ? lista : lista.filter(x => x.status === filtro);
     const rot = { pendente: 'Aguardando', liberado: 'Liberado', bloqueado: 'Bloqueado' };
     app.innerHTML = `
       <section class="cards">${card('Aguardando liberação', cont('pendente'))}${card('Liberados', cont('liberado'))}${card('Bloqueados', cont('bloqueado'))}${card('Total de cadastros', lista.length)}</section>
+      <section class="cards">${card('Questões resolvidas (todos)', tot.r.toLocaleString('pt-BR'))}${card('Acerto geral', tot.r ? pct(tot.a, tot.r) + '%' : '—')}${card('Simulados entregues', tot.s.toLocaleString('pt-BR'))}${card('Alunos que já usaram', (ru.data || []).filter(x => x.resolvidas > 0).length)}</section>
       <section class="painel"><div class="painel-topo"><h2>Alunos</h2>
         <div class="filtros">${['pendente', 'liberado', 'bloqueado', 'todos'].map(f => `<button class="chip ${f === filtro ? 'on' : ''}" data-f="${f}">${f === 'todos' ? 'Todos' : rot[f]}</button>`).join('')}</div></div>
         <input type="search" id="adm-busca" placeholder="Buscar por nome ou e-mail" class="busca">
-        ${ver.length ? `<table class="tab tab-adm"><thead><tr><th>Nome</th><th>E-mail</th><th>Cadastro</th><th>Situação</th><th></th></tr></thead><tbody>
-        ${ver.map(x => `<tr data-busca="${esc((x.nome + ' ' + x.email).toLowerCase())}"><td>${esc(x.nome || '—')}</td><td>${esc(x.email)}</td><td>${fmtDataHora(new Date(x.criado_em).getTime())}</td><td><span class="st st-${x.status}">${rot[x.status]}</span></td>
+        ${ver.length ? `<table class="tab tab-adm"><thead><tr><th>Nome</th><th>E-mail</th><th>Cadastro</th><th>Resolvidas</th><th>Acerto</th><th>Simulados</th><th>Último uso</th><th>Situação</th><th></th></tr></thead><tbody>
+        ${ver.map(x => `<tr data-busca="${esc((x.nome + ' ' + x.email).toLowerCase())}"><td>${esc(x.nome || '—')}</td><td>${esc(x.email)}</td><td>${fmtDataHora(new Date(x.criado_em).getTime())}</td><td class="num">${(U[x.id]?.resolvidas || 0).toLocaleString('pt-BR')}</td><td class="num">${U[x.id]?.resolvidas ? pct(U[x.id].acertos, U[x.id].resolvidas) + '%' : '—'}</td><td class="num">${U[x.id]?.simulados || 0}</td><td>${U[x.id]?.ultimo_uso ? fmtDataHora(new Date(U[x.id].ultimo_uso).getTime()) : '—'}</td><td><span class="st st-${x.status}">${rot[x.status]}</span></td>
           <td class="acoes">${x.status !== 'liberado' ? `<button class="btn btn-sm btn-ouro" data-st="liberado" data-id="${x.id}">Liberar</button>` : ''}${x.status !== 'bloqueado' ? `<button class="btn btn-sm btn-perigo" data-st="bloqueado" data-id="${x.id}">Bloquear</button>` : ''}</td></tr>`).join('')}
         </tbody></table>` : '<p class="mudo">Ninguém nesta lista.</p>'}
       </section>`;
@@ -465,6 +494,7 @@
     if (S.historico.length > 60) S.historico.shift();
     salvar();
     CONT.somar();
+    USO.somar(0, 0, 1);
     navegar('resultado/' + r.id);
   }
 

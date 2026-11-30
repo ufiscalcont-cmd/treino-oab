@@ -201,3 +201,7 @@ select, input[type=number], input[type=date] { font: inherit; padding: .5rem .6r
 @media (max-width: 640px) { .tab-adm th:nth-child(3), .tab-adm td:nth-child(3) { display: none; } }
 .demo { max-width: 760px; margin: 1.5rem auto 2.5rem; }
 .demo-fim { font-size: 1.15rem; }
+.tab-adm td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.tab-adm { font-size: .9rem; }
+.painel .tab-adm { display: block; overflow-x: auto; }
+@media (max-width: 640px) { .tab-adm th:nth-child(7), .tab-adm td:nth-child(7) { display: none; } }
