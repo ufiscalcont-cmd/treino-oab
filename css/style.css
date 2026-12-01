@@ -205,3 +205,4 @@ select, input[type=number], input[type=date] { font: inherit; padding: .5rem .6r
 .tab-adm { font-size: .9rem; }
 .painel .tab-adm { display: block; overflow-x: auto; }
 @media (max-width: 640px) { .tab-adm th:nth-child(7), .tab-adm td:nth-child(7) { display: none; } }
+.hero .boas-vindas { font-size: 1.15rem; opacity: 1; margin-bottom: .35rem; }

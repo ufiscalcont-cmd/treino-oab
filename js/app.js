@@ -252,6 +252,18 @@
   }
 
   /* ---------- INÍCIO ---------- */
+  function saudacao() {
+    const p = window.ACESSO && window.ACESSO.perfil;
+    if (!p) return '';
+    const cap = w => w.length <= 3 && /^(d[aeo]s?|e)$/i.test(w) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    const partes = String(p.nome || '').trim().split(/\s+/).filter(Boolean);
+    let nome = partes.length ? partes.map(cap).filter(w => !/^(d[aeo]s?|e)$/.test(w)).slice(0, 2).join(' ') : '';
+    if (!nome) nome = String(p.email || '').split('@')[0];
+    const h = new Date().getHours();
+    const turno = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+    return `${turno}! Bem-vindo(a), <strong>${esc(nome)}</strong>`;
+  }
+
   function vInicio() {
     app.dataset.view = 'inicio';
     const g = resumoGeral(), pm = porMateria(), dias = diasAte();
@@ -261,6 +273,7 @@
       ${S.simAtual ? `<div class="aviso">Tem um simulado em andamento (${esc(S.simAtual.nome)}) e o relógio está correndo. <a href="#simulado" class="btn btn-sm btn-ouro">Voltar para a prova</a></div>` : ''}
       <section class="hero">
         <div>
+          ${saudacao() ? `<p class="boas-vindas">${saudacao()}</p>` : ''}
           <p class="sobre">${esc(ED.exame)} · 1ª fase</p>
           <h1>${dias > 0 ? `Faltam <strong>${dias}</strong> dias` : dias === 0 ? 'A prova é hoje' : 'Prova já realizada'}</h1>
           <p>${fmtData(S.config.dataProva)}, ${esc(ED.horario)} · ${ED.totalQuestoes} questões · ${fmtMin(ED.duracaoMin)} · aprovação com ${ED.notaMinima} acertos</p>
