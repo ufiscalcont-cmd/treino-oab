@@ -7,6 +7,23 @@
   var SUPA_URL = 'https://iukelpbgkhzwldupykca.supabase.co';
   var SUPA_KEY = 'sb_publishable_4UnKRskWtYc9oFCUgaBUVQ_EGdX90z5'; // chave pública, feita para ficar no navegador
   var CACHE_DB = 'oab2027-banco';
+  // Aviso por e-mail ao administrador a cada novo cadastro (serviço FormSubmit)
+  var AVISO_URL = 'https://formsubmit.co/ajax/marcioalvesdodireito@gmail.com';
+  function avisarAdmin(nome, email) {
+    try {
+      fetch(AVISO_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+          _subject: 'Treino OAB: novo cadastro aguardando liberação',
+          _template: 'table', _captcha: 'false',
+          Nome: nome, 'E-mail': email,
+          'Data e hora': new Date().toLocaleString('pt-BR'),
+          'Para liberar': location.origin + location.pathname + '#admin'
+        })
+      }).catch(function () {});
+    } catch (e) { /* o cadastro segue mesmo se o aviso falhar */ }
+  }
 
   var app = document.getElementById('app');
   var nav = document.querySelector('.nav');
@@ -94,6 +111,7 @@
         if (cad) {
           var r = await sb.auth.signUp({ email: email, password: senha, options: { data: { nome: f.nome.value.trim() }, emailRedirectTo: location.origin + location.pathname } });
           if (r.error) throw r.error;
+          avisarAdmin(f.nome.value.trim(), email);
           if (!r.data.session) return telaEntrar('Cadastro feito. Confirme o e-mail pelo link que enviamos e depois entre aqui.', 'entrar');
         } else {
           var r2 = await sb.auth.signInWithPassword({ email: email, password: senha });
