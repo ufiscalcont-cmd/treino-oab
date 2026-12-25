@@ -146,6 +146,8 @@
       return `<div class="alt-linha"><button class="${cls}" data-alt="${orig}" ${travada ? 'disabled' : ''}><span class="letra">${LETRAS[pos]}</span><span class="txt">${texto(q.a[orig])}</span></button>${travada ? '' : `<button class="risca" data-risca="${orig}" title="Riscar alternativa (eliminação)" aria-label="Riscar alternativa ${LETRAS[pos]}">✕</button>`}</div>`;
     }).join('');
   }
+  const ehOficial = q => !!(q.custom && (q.p || q.ord));
+  const ehSimulador = q => !q.custom;
   function origem(q) {
     if (q.o) return q.o;
     return q.custom ? 'Origem não informada' : 'Criada pelo Claude (padrão FGV/OAB)';
@@ -315,6 +317,7 @@
         <div class="grade-mat">${MAT.map(m => { const x = pm[m.k]; return `<label class="mat"><input type="checkbox" name="mat" value="${m.k}" ${sel.has(m.k) ? 'checked' : ''}><span class="mat-n">${esc(m.n)} <small>(${m.q} na prova)</small></span><span class="mat-i">${x.total} no banco · ${x.t ? pct(x.a, x.t) + '% de acerto' : 'não iniciada'}${x.erradas ? ` · ${x.erradas} a revisar` : ''}</span></label>`; }).join('')}</div>
       </section>
       <section class="painel form-linha">
+        <label>Origem das questões<select id="origem">${(() => { const no = BANCO.filter(ehOficial).length, ns = BANCO.filter(ehSimulador).length, sv = sessionStorage.getItem('estOrigem') || 'ambas'; return [['ambas', `Ambas (${(no + ns).toLocaleString('pt-BR')})`], ['oficial', `Só provas oficiais da OAB (${no.toLocaleString('pt-BR')})`], ['simulador', `Só questões do simulador (${ns.toLocaleString('pt-BR')})`]].map(([v, t]) => `<option value="${v}" ${v === sv ? 'selected' : ''}>${t}</option>`).join(''); })()}</select></label>
         <label>Quais questões<select id="filtro"><option value="todas">Todas (as menos vistas primeiro)</option><option value="ineditas">Só as que nunca respondi</option><option value="erradas">Só as que errei da última vez</option></select></label>
         <label>Quantidade<select id="qtd"><option>10</option><option selected>20</option><option>30</option><option>50</option><option value="0">Todas disponíveis</option></select></label>
         <button class="btn btn-ouro" data-acao="iniciar">Começar</button>
@@ -325,8 +328,13 @@
       if (a === 'todas' || a === 'nenhuma') $$('input[name=mat]').forEach(c => c.checked = a === 'todas');
       if (a === 'iniciar') {
         const mats = new Set($$('input[name=mat]:checked').map(c => c.value));
-        const f = $('#filtro').value, n = +$('#qtd').value;
+        const f = $('#filtro').value, n = +$('#qtd').value, o = $('#origem').value;
+        sessionStorage.setItem('estOrigem', o);
         let pool = BANCO.filter(q => mats.has(q.m));
+        if (o === 'oficial') pool = pool.filter(ehOficial);
+        else if (o === 'simulador') pool = pool.filter(ehSimulador);
+        else pool = pool.filter(q => ehOficial(q) || ehSimulador(q));
+        if (o === 'oficial' && !BANCO.some(ehOficial)) { $('#msg').innerHTML = 'Ainda não há provas oficiais neste aparelho. Importe o arquivo das provas da FGV em <a href="#config">Configurações</a> e volte aqui.'; return; }
         if (f === 'ineditas') pool = pool.filter(q => !S.stats[q.id]);
         if (f === 'erradas') pool = pool.filter(q => S.stats[q.id]?.u === 0);
         if (!pool.length) { $('#msg').textContent = 'Nenhuma questão com esses filtros. Escolha outras matérias ou mude o filtro.'; return; }
