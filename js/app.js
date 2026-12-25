@@ -660,10 +660,12 @@
           if (q && MAP[q.m] && typeof q.e === 'string' && Array.isArray(q.a) && q.a.length >= 2 && q.a.every(s => typeof s === 'string')) ok.push({ id: 'custom-' + hash(q.m + q.e), m: q.m, e: q.e, a: q.a, c: Number.isInteger(q.c) ? q.c : 0, x: q.x || '', f: q.f || '', o: typeof q.o === 'string' ? q.o : '', p: typeof q.p === 'string' ? q.p : '', n: Number.isInteger(q.n) ? q.n : 0, ord: Number.isInteger(q.ord) ? q.ord : 0 });
           else ruins.push(i + 1);
         });
-        const ids = new Set((S.custom || []).map(q => q.id));
-        const novas = ok.filter(q => !ids.has(q.id));
-        S.custom = (S.custom || []).concat(novas); await pedirPersistencia(); salvar(); montarBanco();
-        toast(`${novas.length} questão(ões) importada(s)${ruins.length ? `; ${ruins.length} ignorada(s) por formato inválido` : ''}.`);
+        const pos = new Map((S.custom || []).map((q, i) => [q.id, i]));
+        S.custom = (S.custom || []).slice();
+        let novas = 0, atualizadas = 0;
+        ok.forEach(q => { if (pos.has(q.id)) { S.custom[pos.get(q.id)] = q; atualizadas++; } else { S.custom.push(q); novas++; } });
+        await pedirPersistencia(); salvar(); montarBanco();
+        toast(`${novas} questão(ões) nova(s)${atualizadas ? `, ${atualizadas} atualizada(s)` : ''}${ruins.length ? `; ${ruins.length} ignorada(s) por formato inválido` : ''}.`);
         vConfig();
       } catch (err) { toast(err.message); }
     };
