@@ -405,7 +405,7 @@
     if (sel.length < total) sel = sel.concat(priorizar(BANCO.filter(q => !usados.has(q.id))).slice(0, total - sel.length));
     sel.sort((a, b) => MAP[a.m].ordem - MAP[b.m].ordem);
     const agora = Date.now();
-    S.simAtual = { nome, total: sel.length, min, inicio: agora, fim: agora + min * 60000, i: 0, avisos: {}, itens: sel.map(q => ({ id: q.id, ordem: ordemAlt(q), resp: null, marcada: false, riscadas: [] })) };
+    S.simAtual = { nome, corrigir: !!S.config.corrigirSim, total: sel.length, min, inicio: agora, fim: agora + min * 60000, i: 0, avisos: {}, itens: sel.map(q => ({ id: q.id, ordem: ordemAlt(q), resp: null, marcada: false, riscadas: [] })) };
     salvar();
     navegar('simulado');
   }
@@ -417,7 +417,7 @@
   function simuladoOficial(p) {
     const prova = provasOficiais().find(x => x.p === p); if (!prova) return;
     const min = Math.round(ED.duracaoMin * prova.qs.length / ED.totalQuestoes), agora = Date.now();
-    S.simAtual = { nome: p, total: prova.qs.length, min, inicio: agora, fim: agora + min * 60000, i: 0, avisos: {}, itens: prova.qs.map(q => ({ id: q.id, ordem: ordemAlt(q), resp: null, marcada: false, riscadas: [] })) };
+    S.simAtual = { nome: p, corrigir: !!S.config.corrigirSim, total: prova.qs.length, min, inicio: agora, fim: agora + min * 60000, i: 0, avisos: {}, itens: prova.qs.map(q => ({ id: q.id, ordem: ordemAlt(q), resp: null, marcada: false, riscadas: [] })) };
     salvar(); navegar('simulado');
   }
   function vSimulado() { if (S.simAtual) return vSimRun(); vSimConfig(); }
@@ -431,6 +431,7 @@
     app.innerHTML = `
       <h1 class="titulo">Simulados cronometrados</h1>
       <p class="mudo">O relógio continua correndo se você fechar a página. Quando o tempo acaba, a prova é entregue sozinha. Questões que você ainda não viu entram primeiro.</p>
+      <label class="chk painel chk-corr"><input type="checkbox" id="cCorr" ${S.config.corrigirSim ? 'checked' : ''}> <span><b>Corrigir na hora:</b> ao responder, a questão já mostra se acertou e, quando errar, a explicação com o fundamento. A resposta fica travada. Desmarcado, o simulado funciona como a prova, com a correção só no fim.</span></label>
       <div class="presets">${presets.map((p, i) => `<div class="preset"><h3>${p.n}</h3><p class="grande">${p.t} <small>questões · ${fmtMin(p.m)}</small></p><p class="mudo">${p.d}</p><button class="btn btn-ouro" data-preset="${i}">Iniciar</button></div>`).join('')}
         <div class="preset"><h3>Personalizado</h3>
           <div class="form-col"><label>Questões<input type="number" id="pq" min="5" max="${BANCO.length}" value="30"></label><label>Minutos<input type="number" id="pmin" min="5" max="600" value="113"></label></div>
@@ -438,6 +439,7 @@
       </div>
       ${(() => { const pv = provasOficiais(); return pv.length ? `<h2 class="titulo">Provas oficiais da FGV</h2><p class="mudo">Refaça uma prova aplicada, na ordem original e com o tempo proporcional (5 horas para 80 questões). Questões anuladas ficam de fora.</p><div class="presets">${pv.map(x => { const st = x.qs.filter(q => S.stats[q.id]?.t).length; return `<div class="preset"><h3>${esc(x.p)}</h3><p class="grande">${x.qs.length} <small>questões · ${fmtMin(Math.round(ED.duracaoMin * x.qs.length / ED.totalQuestoes))}</small></p><p class="mudo">${st ? `${st} já respondida(s) em outras sessões.` : 'Ainda não feita.'}</p><button class="btn btn-ouro" data-oficial="${esc(x.p)}">Fazer esta prova</button></div>`; }).join('')}</div>` : `<p class="mudo">Para fazer provas oficiais da FGV, importe o arquivo de questões reais em ⚙ → Importar questões.</p>`; })()}`;
     app.oninput = e => { if (e.target.id === 'pq') $('#pmin').value = Math.round((+e.target.value || 0) * ED.duracaoMin / ED.totalQuestoes); };
+    $('#cCorr').onchange = e => { S.config.corrigirSim = e.target.checked; salvar(); };
     app.onclick = e => {
       const of = e.target.closest('[data-oficial]');
       if (of) { simuladoOficial(of.dataset.oficial); return; }
@@ -454,11 +456,11 @@
     const sim = S.simAtual, it = sim.itens[sim.i], q = IDX[it.id];
     const resp = sim.itens.filter(x => x.resp != null).length;
     app.innerHTML = `
-      <div class="sim-topo"><div class="sim-nome"><b>${esc(sim.nome)}</b><span class="mudo">${resp}/${sim.total} respondidas</span></div><div id="timer" class="timer" title="Tempo restante">--:--:--</div><button class="btn btn-sm btn-ouro" data-acao="entregar">Entregar</button></div>
+      <div class="sim-topo"><div class="sim-nome"><b>${esc(sim.nome)}</b><span class="mudo">${resp}/${sim.total} respondidas${sim.corrigir ? ' · correção na hora' : ''}</span></div><div id="timer" class="timer" title="Tempo restante">--:--:--</div><button class="btn btn-sm btn-ouro" data-acao="entregar">Entregar</button></div>
       <div class="sim-corpo">
         <div class="sim-q">
           <div class="q-num">Questão ${sim.i + 1} de ${sim.total}</div>
-          ${q ? htmlQuestao(q, it, 'sim') : '<p class="aviso">Esta questão não existe mais no banco.</p>'}
+          ${q ? (sim.corrigir && it.resp != null ? htmlQuestao(q, it, 'revisao') + (it.resp === correta(q) ? `<div class="coment ok"><p><b>Acertou.</b></p></div>` : htmlComentario(q, it)) : htmlQuestao(q, it, 'sim')) : '<p class="aviso">Esta questão não existe mais no banco.</p>'}
           <div class="nav-q"><button class="btn btn-linha" data-acao="ant" ${sim.i === 0 ? 'disabled' : ''}>← Anterior</button><button class="btn btn-linha ${it.marcada ? 'marcada' : ''}" data-acao="marcar">${it.marcada ? '★ Marcada' : '☆ Marcar (M)'}</button><button class="btn btn-linha" data-acao="prox" ${sim.i === sim.total - 1 ? 'disabled' : ''}>Próxima →</button></div>
         </div>
         <aside class="sim-grade"><h3>Cartão-resposta</h3>
@@ -471,7 +473,7 @@
       const ris = e.target.closest('[data-risca]'), alt = e.target.closest('[data-alt]'), ir = e.target.closest('[data-ir]');
       const a = e.target.closest('[data-acao]')?.dataset.acao;
       if (ris) { toggleRisca(it, +ris.dataset.risca); salvar(); vSimRun(); return; }
-      if (alt) { const v = +alt.dataset.alt; it.resp = it.resp === v ? null : v; salvar(); vSimRun(); return; }
+      if (alt) { const v = +alt.dataset.alt; if (sim.corrigir) { if (it.resp == null) it.resp = v; } else it.resp = it.resp === v ? null : v; salvar(); vSimRun(); return; }
       if (ir) { sim.i = +ir.dataset.ir; salvar(); vSimRun(); return; }
       if (a === 'ant' && sim.i > 0) { sim.i--; salvar(); vSimRun(); }
       if (a === 'prox' && sim.i < sim.total - 1) { sim.i++; salvar(); vSimRun(); }
