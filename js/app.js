@@ -66,7 +66,25 @@
   function registrar(id, ok) {
     const s = S.stats[id] || (S.stats[id] = { t: 0, a: 0 });
     s.t++; if (ok) s.a++; s.u = ok ? 1 : 0; s.d = Date.now();
+    anotarDia(id, ok, s.d);
     USO.somar(1, ok ? 1 : 0, 0);
+  }
+  /* diário: respostas por dia, matéria e origem, usado no painel de desempenho */
+  const chaveDia = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  function anotarDia(id, ok, ms) {
+    const q = IDX[id]; if (!q) return;
+    S.diario = S.diario || {};
+    const k = chaveDia(ms), d = S.diario[k] || (S.diario[k] = { t: 0, a: 0, m: {}, o: [0, 0] });
+    d.t++; if (ok) d.a++;
+    const m = d.m[q.m] || (d.m[q.m] = [0, 0]); m[0]++; if (ok) m[1]++;
+    if (q.custom && (q.p || q.ord)) { d.o[0]++; if (ok) d.o[1]++; }
+  }
+  /* quem já estudava antes do diário: reconstrói um dia por questão, pela última resposta */
+  function garantirDiario() {
+    if (S.diario) return;
+    S.diario = {}; S.diarioAprox = true;
+    for (const id in S.stats) { const st = S.stats[id]; if (st.d && IDX[id]) anotarDia(id, st.u === 1, st.d); }
+    salvar();
   }
 
   /* ---------- contagem de uso enviada ao servidor (vista pelo administrador) ---------- */
@@ -100,7 +118,7 @@
   const fmtRelogio = ms => { const t = Math.max(0, Math.round(ms / 1000)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`; };
   const pct = (a, t) => t ? Math.round(a / t * 100) : 0;
   const barra = f => `<span class="barra"><i style="width:${Math.round(f * 100)}%" class="${f >= .5 ? 'b-ok' : 'b-nok'}"></i></span><span class="barra-n">${Math.round(f * 100)}%</span>`;
-  const card = (t, v) => `<div class="card"><span>${t}</span><b>${v}</b></div>`;
+  const card = (t, v, sub) => `<div class="card"><span>${t}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const resumo = (s, n = 95) => s.length > n ? s.slice(0, n).trim() + '…' : s;
   const texto = s => esc(s).replace(/\n/g, '<br>');
   const diasAte = () => Math.ceil((new Date(S.config.dataProva + 'T13:00:00-03:00') - new Date()) / 86400000);
@@ -177,6 +195,7 @@
     const r = (location.hash.slice(1) || 'inicio').split('/')[0];
     $$('.nav a').forEach(a => a.classList.toggle('ativo', a.dataset.r === r));
     app.onclick = null; app.oninput = null;
+    app.onmousemove = null; app.onmouseleave = null;
     (rotas[r] || vInicio)();
     window.scrollTo(0, 0);
   }
@@ -586,20 +605,153 @@
       <line x1="${p}" x2="${W - p}" y1="${y(.5)}" y2="${y(.5)}" class="g-corte"/><text x="${W - p}" y="${y(.5) - 6}" text-anchor="end" class="g-txt">linha de corte 50%</text>
       <line x1="${p}" x2="${W - p}" y1="${y(0)}" y2="${y(0)}" class="g-eixo"/>
       <polyline points="${pts}" class="g-linha"/>
-      ${hist.map((h, i) => `<circle cx="${x(i)}" cy="${y(h.acertos / h.total)}" r="4" class="g-pt"><title>${fmtDataHora(h.data)}: ${pct(h.acertos, h.total)}%</title></circle>`).join('')}
+      ${hist.map((h, i) => `<circle cx="${x(i)}" cy="${y(h.acertos / h.total)}" r="5" class="g-pt" data-tip="${esc(h.nome)} · ${fmtDataHora(h.data)}<br><b>${pct(h.acertos, h.total)}%</b> (${h.acertos} de ${h.total})"></circle>`).join('')}
     </svg>`;
   }
+  const diaMs = 86400000;
+  const hojeIni = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const fmtDiaCurto = k => { const [, m, d] = k.split('-'); return `${d}/${m}`; };
+  /* soma o diário entre dois instantes (início incluído, fim excluído) */
+  function somaDiario(ini, fim) {
+    const r = { t: 0, a: 0, m: {}, o: [0, 0], dias: 0 };
+    for (const k in S.diario) {
+      const ms = new Date(k + 'T12:00:00').getTime(); if (ms < ini || ms >= fim) continue;
+      const d = S.diario[k]; r.t += d.t; r.a += d.a; r.o[0] += d.o[0]; r.o[1] += d.o[1]; if (d.t) r.dias++;
+      for (const m in d.m) { const x = r.m[m] || (r.m[m] = [0, 0]); x[0] += d.m[m][0]; x[1] += d.m[m][1]; }
+    }
+    return r;
+  }
+  function sequenciaDias() {
+    let n = 0, t = hojeIni();
+    if (!S.diario[chaveDia(t)]) t -= diaMs; // ainda não estudou hoje: conta a partir de ontem
+    while (S.diario[chaveDia(t)]) { n++; t -= diaMs; }
+    return n;
+  }
+  const seta = (pp, n) => {
+    if (n < 10 || pp == null) return '<span class="tend tend-0" title="Poucas respostas para comparar">—</span>';
+    if (Math.abs(pp) < 3) return `<span class="tend tend-0" title="Estável">→ ${pp > 0 ? '+' : ''}${pp} pp</span>`;
+    return pp > 0 ? `<span class="tend tend-up" title="Melhorou">▲ +${pp} pp</span>` : `<span class="tend tend-down" title="Piorou">▼ ${pp} pp</span>`;
+  };
+  const largGraf = () => Math.max(320, Math.min(680, (app.clientWidth || 680) - 48));
+  function grafDiario(dias) {
+    const W = largGraf(), H = 200, pe = 34, pd = 10, pt = 12, pb = 26, n = dias.length;
+    const max = Math.max(4, ...dias.map(d => d.t)), passo = Math.ceil(max / 4);
+    const topo = passo * 4, bw = (W - pe - pd) / n, larg = Math.max(2, Math.min(18, bw - 3));
+    const y = v => H - pb - v * (H - pt - pb) / topo;
+    const grade = [0, 1, 2, 3, 4].map(i => `<line x1="${pe}" x2="${W - pd}" y1="${y(i * passo)}" y2="${y(i * passo)}" class="${i ? 'g-grade' : 'g-eixo'}"/><text x="${pe - 6}" y="${y(i * passo) + 4}" text-anchor="end" class="g-txt">${i * passo}</text>`).join('');
+    const cada = Math.ceil(n / Math.max(3, Math.floor(W / 80)));
+    const barras = dias.map((d, i) => {
+      const cx = pe + i * bw + bw / 2, x0 = cx - larg / 2, e = d.t - d.a;
+      const ya = y(d.a), ye = y(d.t), r = Math.min(4, larg / 2);
+      const tip = `<b>${fmtDiaCurto(d.k)}</b><br>${d.t ? `${d.a} acerto(s) · ${e} erro(s)<br>${pct(d.a, d.t)}% de aproveitamento` : 'sem estudo'}`;
+      let g = '';
+      if (d.a) g += `<rect x="${x0}" y="${ya}" width="${larg}" height="${y(0) - ya}" rx="${e ? 0 : r}" class="g-ok"/>`;
+      if (e) g += `<rect x="${x0}" y="${ye}" width="${larg}" height="${Math.max(0, ya - ye - (d.a ? 2 : 0))}" rx="${r}" class="g-nok"/>`;
+      const lbl = (i % cada === 0 && n - 1 - i >= cada / 2) || i === n - 1 ? `<text x="${cx}" y="${H - 8}" text-anchor="middle" class="g-txt">${fmtDiaCurto(d.k)}</text>` : '';
+      return `<g>${g}<rect x="${pe + i * bw}" y="${pt}" width="${bw}" height="${H - pt - pb}" class="g-hit" data-tip="${tip}"/>${lbl}</g>`;
+    }).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" class="graf" role="img" aria-label="Questões respondidas por dia, acertos e erros">${grade}${barras}</svg>`;
+  }
+  function grafTendencia(dias) {
+    /* aproveitamento acumulado dos últimos 7 dias, ponto a ponto */
+    const pts = dias.map((d, i) => { let t = 0, a = 0; for (let j = Math.max(0, i - 6); j <= i; j++) { t += dias[j].t; a += dias[j].a; } return { k: d.k, t, a, v: t ? a / t : null }; });
+    const validos = pts.filter(p => p.v != null && p.t >= 5);
+    if (validos.length < 2) return '<p class="mudo">A linha de tendência aparece depois de alguns dias com pelo menos 5 respostas na semana.</p>';
+    const W = largGraf(), H = 170, pe = 34, pd = 10, pt = 12, pb = 26, n = dias.length;
+    const x = i => pe + (i + .5) * (W - pe - pd) / n, y = v => H - pb - v * (H - pt - pb);
+    const grade = [0, .25, .5, .75, 1].map(v => `<line x1="${pe}" x2="${W - pd}" y1="${y(v)}" y2="${y(v)}" class="${v ? (v === .5 ? 'g-corte' : 'g-grade') : 'g-eixo'}"/><text x="${pe - 6}" y="${y(v) + 4}" text-anchor="end" class="g-txt">${v * 100}%</text>`).join('');
+    let caminho = '', ant = false;
+    pts.forEach((p, i) => { if (p.v != null && p.t >= 5) { caminho += `${ant ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)} `; ant = true; } else ant = false; });
+    const ult = pts.map((p, i) => ({ p, i })).filter(o => o.p.v != null && o.p.t >= 5).pop();
+    return `<svg viewBox="0 0 ${W} ${H}" class="graf" role="img" aria-label="Tendência do aproveitamento, média dos últimos 7 dias">${grade}
+      <text x="${W - pd}" y="${y(.5) - 6}" text-anchor="end" class="g-txt">corte 50%</text>
+      <path d="${caminho}" class="g-linha"/>
+      <circle cx="${x(ult.i)}" cy="${y(ult.p.v)}" r="5" class="g-pt"/>
+      ${pts.map((p, i) => p.v != null && p.t >= 5 ? `<rect x="${x(i) - (W - pe - pd) / n / 2}" y="${pt}" width="${(W - pe - pd) / n}" height="${H - pt - pb}" class="g-hit" data-tip="<b>${fmtDiaCurto(p.k)}</b><br>últimos 7 dias: <b>${Math.round(p.v * 100)}%</b><br>${p.a} de ${p.t} respostas"/>` : '').join('')}
+    </svg>`;
+  }
+  let periodoDesemp = 30;
   function vDesempenho() {
     app.dataset.view = 'desempenho';
-    const pm = porMateria(), g = resumoGeral();
+    if (!S.diario) { app.innerHTML = '<h1 class="titulo">Desempenho</h1><p class="mudo">Carregando…</p>'; return; }
+    const P = periodoDesemp, hoje = hojeIni(), fim = hoje + diaMs;
+    const chaves = Object.keys(S.diario).sort();
+    const primeiro = chaves.length ? new Date(chaves[0] + 'T00:00:00').getTime() : hoje;
+    const ini = P ? fim - P * diaMs : Math.min(primeiro, hoje - 6 * diaMs);
+    const atual = somaDiario(ini, fim), anterior = P ? somaDiario(ini - P * diaMs, ini) : null;
+    const g = resumoGeral(), pm = porMateria();
+    const ppAtual = atual.t ? pct(atual.a, atual.t) : null, ppAnt = anterior && anterior.t ? pct(anterior.a, anterior.t) : null;
+    const delta = ppAtual != null && ppAnt != null && anterior.t >= 10 ? ppAtual - ppAnt : null;
+    /* nota estimada: peso de cada matéria na prova × aproveitamento geral nela */
+    let nota = 0, cobertas = 0;
+    MAT.forEach(m => { const x = pm[m.k]; if (x.t) { nota += m.q * x.a / x.t; cobertas += m.q; } });
+    const notaTxt = cobertas ? Math.round(nota + (ED.totalQuestoes - cobertas) * (g.t ? g.a / g.t : 0)) : null;
+    /* tendência por matéria: últimos 14 dias contra tudo antes */
+    const rec = somaDiario(fim - 14 * diaMs, fim), velho = somaDiario(0, fim - 14 * diaMs);
+    const linhas = MAT.map(m => {
+      const x = pm[m.k], ap = x.t ? x.a / x.t : null;
+      const r = rec.m[m.k], v = velho.m[m.k];
+      const tend = r && v && r[0] >= 5 && v[0] >= 5 ? Math.round((r[1] / r[0] - v[1] / v[0]) * 100) : null;
+      const prio = m.q * (ap == null ? 0.6 : 1 - ap) * (x.vistas < 5 ? 1.15 : 1);
+      return { m, x, ap, tend, nRec: r ? r[0] : 0, prio };
+    });
+    const ordem = sessionStorage.getItem('desOrdem') || 'prio';
+    const ord = linhas.slice().sort(ordem === 'prova' ? (a, b) => MAP[a.m.k].ordem - MAP[b.m.k].ordem : ordem === 'aprov' ? (a, b) => (a.ap ?? 2) - (b.ap ?? 2) : (a, b) => b.prio - a.prio);
+    const foco = linhas.slice().sort((a, b) => b.prio - a.prio).slice(0, 3);
+    const fortes = linhas.filter(l => l.ap != null && l.x.t >= 10).sort((a, b) => b.ap - a.ap).slice(0, 3);
+    const dias = []; for (let t = ini; t < fim; t += diaMs) { const k = chaveDia(t), d = S.diario[k]; dias.push({ k, t: d ? d.t : 0, a: d ? d.a : 0 }); }
+    const diasMostrados = dias.slice(-Math.min(dias.length, 90));
+    const oficiais = BANCO.filter(q => q.custom && (q.p || q.ord)), oSt = oficiais.reduce((r, q) => { const s = S.stats[q.id]; if (s) { r.t += s.t; r.a += s.a; } return r; }, { t: 0, a: 0 });
+    const sSt = { t: g.t - oSt.t, a: g.a - oSt.a };
+    const nomeP = P ? `últimos ${P} dias` : 'todo o período';
     app.innerHTML = `
       <h1 class="titulo">Desempenho</h1>
-      <section class="cards">${card('Respostas dadas', g.t)}${card('Acertos', g.a)}${card('Aproveitamento', g.t ? pct(g.a, g.t) + '%' : '—')}${card('Cobertura do banco', pct(g.vistas, BANCO.length) + '%')}</section>
-      <section class="painel"><h2>Por matéria</h2><div class="tab-rol"><table class="tab"><thead><tr><th>Matéria</th><th>Na prova</th><th>Vistas</th><th>Aproveitamento</th><th></th></tr></thead><tbody>
-        ${MAT.map(m => { const x = pm[m.k]; return `<tr><td>${esc(m.n)}</td><td>${m.q}</td><td>${x.vistas}/${x.total}</td><td>${x.t ? barra(x.a / x.t) : '<span class="mudo">—</span>'}</td><td><button class="lnk" data-estudar="${m.k}">estudar</button></td></tr>`; }).join('')}
-      </tbody></table></div></section>
-      <section class="painel"><h2>Simulados</h2>${S.historico.length ? grafico(S.historico) + tabelaHist(S.historico.slice().reverse()) : '<p class="mudo">Nenhum simulado feito ainda.</p>'}</section>`;
-    app.onclick = e => { const t = e.target.closest('[data-estudar]'); if (t) { preSel = [t.dataset.estudar]; sessao = null; navegar('estudar'); } };
+      <div class="filtro-per" role="group" aria-label="Período">${[[7, '7 dias'], [30, '30 dias'], [90, '90 dias'], [0, 'Tudo']].map(([v, t]) => `<button class="chip ${v === P ? 'on' : ''}" data-per="${v}">${t}</button>`).join('')}</div>
+      ${S.diarioAprox ? '<p class="nota">O histórico diário anterior a hoje foi reconstruído pela data da última resposta de cada questão. Daqui para frente, cada resposta fica registrada no dia em que foi dada.</p>' : ''}
+      <section class="cards">
+        ${card('Respondidas', atual.t.toLocaleString('pt-BR'), nomeP)}
+        <div class="card"><span>Acertos</span><b class="c-ok">${atual.a.toLocaleString('pt-BR')}</b><small>${nomeP}</small></div>
+        <div class="card"><span>Erros</span><b class="c-nok">${(atual.t - atual.a).toLocaleString('pt-BR')}</b><small>${nomeP}</small></div>
+        <div class="card"><span>Aproveitamento</span><b>${ppAtual != null ? ppAtual + '%' : '—'}</b><small>${delta != null ? `${seta(delta, 99)} contra os ${P} dias anteriores` : 'sem período anterior para comparar'}</small></div>
+        <div class="card"><span>Sequência</span><b>${sequenciaDias()} dia(s)</b><small>${atual.dias} dia(s) com estudo no período</small></div>
+        <div class="card card-nota"><span>Nota estimada na prova</span><b>${notaTxt != null ? notaTxt + '/80' : '—'}</b><small>${notaTxt != null ? (notaTxt >= 40 ? 'acima' : 'abaixo') + ' do corte de 40 acertos · pelo peso de cada matéria' : 'responda questões para estimar'}</small></div>
+      </section>
+      <section class="painel"><h2>Acertos e erros por dia</h2>
+        <div class="legenda"><span><i class="lg lg-ok"></i>Acertos</span><span><i class="lg lg-nok"></i>Erros</span></div>
+        ${atual.t ? grafDiario(diasMostrados) : '<p class="mudo">Nenhuma resposta neste período.</p>'}
+        ${atual.t ? `<details class="tab-ver"><summary>Ver em tabela</summary><div class="tab-rol"><table class="tab"><thead><tr><th>Dia</th><th>Respondidas</th><th>Acertos</th><th>Erros</th><th>Aproveitamento</th></tr></thead><tbody>${dias.filter(d => d.t).reverse().map(d => `<tr><td>${fmtDiaCurto(d.k)}</td><td>${d.t}</td><td>${d.a}</td><td>${d.t - d.a}</td><td>${pct(d.a, d.t)}%</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+      </section>
+      <section class="painel"><h2>Tendência do aproveitamento</h2><p class="mudo">Cada ponto é o aproveitamento somado dos 7 dias anteriores. Acima da linha dourada, você estaria aprovado.</p>${grafTendencia(diasMostrados)}</section>
+      <section class="duas-col">
+        <section class="painel"><h2>Onde focar agora</h2><p class="mudo">Matérias que mais podem render pontos: peso na prova × o quanto ainda erra.</p>
+          <ol class="foco">${foco.map(l => `<li><div><b>${esc(l.m.n)}</b><small>${l.m.q} questões na prova · ${l.ap == null ? 'ainda não estudada' : pct(l.x.a, l.x.t) + '% de acerto'}</small></div><button class="btn btn-sm btn-ouro" data-estudar="${l.m.k}">Estudar</button></li>`).join('')}</ol></section>
+        <section class="painel"><h2>Pontos fortes</h2>${fortes.length ? `<ol class="foco">${fortes.map(l => `<li><div><b>${esc(l.m.n)}</b><small>${pct(l.x.a, l.x.t)}% de acerto em ${l.x.t} respostas</small></div></li>`).join('')}</ol>` : '<p class="mudo">Aparecem quando você tiver pelo menos 10 respostas numa matéria.</p>'}
+          <h2 class="sub">Por origem da questão</h2>
+          <div class="orig-lin"><span>Provas oficiais da OAB</span>${oSt.t ? barra(oSt.a / oSt.t) + `<small class="mudo"> ${oSt.t} resp.</small>` : '<span class="mudo">—</span>'}</div>
+          <div class="orig-lin"><span>Questões do simulador</span>${sSt.t ? barra(sSt.a / sSt.t) + `<small class="mudo"> ${sSt.t} resp.</small>` : '<span class="mudo">—</span>'}</div>
+        </section>
+      </section>
+      <section class="painel"><div class="painel-cab"><h2>Por matéria</h2><label class="ord">Ordenar<select id="desOrd"><option value="prio" ${ordem === 'prio' ? 'selected' : ''}>Prioridade</option><option value="aprov" ${ordem === 'aprov' ? 'selected' : ''}>Menor aproveitamento</option><option value="prova" ${ordem === 'prova' ? 'selected' : ''}>Ordem da prova</option></select></label></div>
+        <p class="mudo">Acertos e erros somam todo o histórico. A tendência compara os últimos 14 dias com o que veio antes.</p>
+        <div class="tab-rol"><table class="tab tab-mat"><thead><tr><th>Matéria</th><th>Na prova</th><th>Vistas</th><th>Acertos</th><th>Erros</th><th>Aproveitamento</th><th>Tendência</th><th></th></tr></thead><tbody>
+        ${ord.map(l => `<tr><td>${esc(l.m.n)}</td><td>${l.m.q}</td><td>${l.x.vistas}/${l.x.total}</td><td class="c-ok">${l.x.a}</td><td class="c-nok">${l.x.t - l.x.a}</td><td>${l.x.t ? barra(l.ap) : '<span class="mudo">—</span>'}</td><td>${seta(l.tend, l.nRec)}</td><td><button class="lnk" data-estudar="${l.m.k}">estudar</button>${l.x.erradas ? ` · <a class="lnk" href="#erros">${l.x.erradas} erro(s)</a>` : ''}</td></tr>`).join('')}
+        </tbody></table></div></section>
+      <section class="painel"><h2>Simulados</h2>${S.historico.length ? grafico(S.historico) + tabelaHist(S.historico.slice().reverse()) : '<p class="mudo">Nenhum simulado feito ainda.</p>'}</section>
+      <div id="tip" class="tip" role="tooltip" hidden></div>`;
+    app.onclick = e => {
+      const t = e.target.closest('[data-estudar]'); if (t) { preSel = [t.dataset.estudar]; sessao = null; navegar('estudar'); return; }
+      const p = e.target.closest('[data-per]'); if (p) { periodoDesemp = +p.dataset.per; vDesempenho(); }
+    };
+    $('#desOrd').onchange = e => { sessionStorage.setItem('desOrdem', e.target.value); vDesempenho(); };
+    const tip = $('#tip');
+    app.onmousemove = e => {
+      const alvo = e.target.closest('[data-tip]');
+      if (!alvo) { tip.hidden = true; return; }
+      tip.innerHTML = alvo.dataset.tip; tip.hidden = false;
+      const w = tip.offsetWidth, x = Math.min(window.innerWidth - w - 8, e.clientX + 14);
+      tip.style.left = x + 'px'; tip.style.top = (e.clientY - tip.offsetHeight - 12) + 'px';
+    };
+    app.onmouseleave = () => { tip.hidden = true; };
   }
 
   /* ---------- EDITAL ---------- */
@@ -698,6 +850,6 @@
       else if ((S.custom || []).length) await IDB.gravar('custom', S.custom); // migra do localStorage
       customSalvo = S.custom; salvar();
     } catch (e) { /* sem IndexedDB: segue com o que houver */ }
-    montarBanco(); render();
+    montarBanco(); garantirDiario(); render();
   })();
 })();
