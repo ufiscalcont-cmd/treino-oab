@@ -198,7 +198,7 @@
       var a = document.createElement('a'); a.href = '#admin'; a.dataset.r = 'admin'; a.textContent = 'Alunos';
       nav.insertBefore(a, nav.querySelector('[data-r=config]'));
     }
-    var s = document.createElement('script'); s.src = 'js/app.js?v=11'; document.body.appendChild(s);
+    var s = document.createElement('script'); s.src = 'js/app.js?v=12'; document.body.appendChild(s);
   }
 
   async function iniciar() {

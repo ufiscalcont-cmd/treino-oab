@@ -398,11 +398,17 @@
     let j = 0; while (usado < total) { r[fr[j % fr.length].k]++; usado++; j++; }
     return r;
   }
+  const ORIG_NOME = { oficial: 'só provas oficiais', simulador: 'só simulador' };
+  function poolOrigem(o) { return o === 'oficial' ? BANCO.filter(ehOficial) : o === 'simulador' ? BANCO.filter(ehSimulador) : BANCO.filter(q => ehOficial(q) || ehSimulador(q)); }
   function criarSimulado(total, min, nome) {
+    const o = S.config.simOrigem || 'ambas', pool = poolOrigem(o);
+    if (!pool.length) { toast('Ainda não há provas oficiais neste aparelho. Importe o arquivo das provas da FGV em Configurações.'); return; }
+    if (ORIG_NOME[o]) nome += ` · ${ORIG_NOME[o]}`;
     const dist = distribuir(total);
     let sel = []; const usados = new Set();
-    MAT.forEach(m => priorizar(BANCO.filter(q => q.m === m.k)).slice(0, dist[m.k]).forEach(q => { sel.push(q); usados.add(q.id); }));
-    if (sel.length < total) sel = sel.concat(priorizar(BANCO.filter(q => !usados.has(q.id))).slice(0, total - sel.length));
+    MAT.forEach(m => priorizar(pool.filter(q => q.m === m.k)).slice(0, dist[m.k]).forEach(q => { sel.push(q); usados.add(q.id); }));
+    if (sel.length < total) sel = sel.concat(priorizar(pool.filter(q => !usados.has(q.id))).slice(0, total - sel.length));
+    if (sel.length < total) { min = Math.max(5, Math.round(min * sel.length / total)); toast(`Só há ${sel.length} questões dessa origem. O simulado foi montado com ${sel.length}, e o tempo foi ajustado.`); }
     sel.sort((a, b) => MAP[a.m].ordem - MAP[b.m].ordem);
     const agora = Date.now();
     S.simAtual = { nome, corrigir: !!S.config.corrigirSim, total: sel.length, min, inicio: agora, fim: agora + min * 60000, i: 0, avisos: {}, itens: sel.map(q => ({ id: q.id, ordem: ordemAlt(q), resp: null, marcada: false, riscadas: [] })) };
@@ -431,6 +437,7 @@
     app.innerHTML = `
       <h1 class="titulo">Simulados cronometrados</h1>
       <p class="mudo">O relógio continua correndo se você fechar a página. Quando o tempo acaba, a prova é entregue sozinha. Questões que você ainda não viu entram primeiro.</p>
+      <label class="painel sel-orig">Origem das questões<select id="sOrigem">${(() => { const no = BANCO.filter(ehOficial).length, ns = BANCO.filter(ehSimulador).length, sv = S.config.simOrigem || 'ambas'; return [['ambas', `Ambas (${(no + ns).toLocaleString('pt-BR')})`], ['oficial', `Só provas oficiais da OAB (${no.toLocaleString('pt-BR')})`], ['simulador', `Só questões do simulador (${ns.toLocaleString('pt-BR')})`]].map(([v, t]) => `<option value="${v}" ${v === sv ? 'selected' : ''}>${t}</option>`).join(''); })()}</select></label>
       <label class="chk painel chk-corr"><input type="checkbox" id="cCorr" ${S.config.corrigirSim ? 'checked' : ''}> <span><b>Corrigir na hora:</b> ao responder, a questão já mostra se acertou e, quando errar, a explicação com o fundamento. A resposta fica travada. Desmarcado, o simulado funciona como a prova, com a correção só no fim.</span></label>
       <div class="presets">${presets.map((p, i) => `<div class="preset"><h3>${p.n}</h3><p class="grande">${p.t} <small>questões · ${fmtMin(p.m)}</small></p><p class="mudo">${p.d}</p><button class="btn btn-ouro" data-preset="${i}">Iniciar</button></div>`).join('')}
         <div class="preset"><h3>Personalizado</h3>
@@ -440,6 +447,7 @@
       ${(() => { const pv = provasOficiais(); return pv.length ? `<h2 class="titulo">Provas oficiais da FGV</h2><p class="mudo">Refaça uma prova aplicada, na ordem original e com o tempo proporcional (5 horas para 80 questões). Questões anuladas ficam de fora.</p><div class="presets">${pv.map(x => { const st = x.qs.filter(q => S.stats[q.id]?.t).length; return `<div class="preset"><h3>${esc(x.p)}</h3><p class="grande">${x.qs.length} <small>questões · ${fmtMin(Math.round(ED.duracaoMin * x.qs.length / ED.totalQuestoes))}</small></p><p class="mudo">${st ? `${st} já respondida(s) em outras sessões.` : 'Ainda não feita.'}</p><button class="btn btn-ouro" data-oficial="${esc(x.p)}">Fazer esta prova</button></div>`; }).join('')}</div>` : `<p class="mudo">Para fazer provas oficiais da FGV, importe o arquivo de questões reais em ⚙ → Importar questões.</p>`; })()}`;
     app.oninput = e => { if (e.target.id === 'pq') $('#pmin').value = Math.round((+e.target.value || 0) * ED.duracaoMin / ED.totalQuestoes); };
     $('#cCorr').onchange = e => { S.config.corrigirSim = e.target.checked; salvar(); };
+    $('#sOrigem').onchange = e => { S.config.simOrigem = e.target.value; salvar(); };
     app.onclick = e => {
       const of = e.target.closest('[data-oficial]');
       if (of) { simuladoOficial(of.dataset.oficial); return; }

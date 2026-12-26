@@ -208,3 +208,5 @@ select, input[type=number], input[type=date] { font: inherit; padding: .5rem .6r
 .hero .boas-vindas { font-size: 1.15rem; opacity: 1; margin-bottom: .35rem; }
 .chk-corr { display: flex; gap: .6rem; align-items: flex-start; margin: 1rem 0; cursor: pointer; }
 .chk-corr input { margin-top: .25rem; }
+.sel-orig { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: 1rem 0 0; font-weight: 600; }
+.sel-orig select { flex: 1; min-width: 240px; }
