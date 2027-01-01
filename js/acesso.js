@@ -195,10 +195,10 @@
   function carregarApp() {
     travarNav(false);
     if (window.ACESSO.admin && nav && !nav.querySelector('[data-r=admin]')) {
-      var a = document.createElement('a'); a.href = '#admin'; a.dataset.r = 'admin'; a.textContent = 'Alunos';
+      var a = document.createElement('a'); a.href = '#admin'; a.dataset.r = 'admin'; a.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.5.6 4 2.5 4 6"/></svg><span>Alunos</span>';
       nav.insertBefore(a, nav.querySelector('[data-r=config]'));
     }
-    var s = document.createElement('script'); s.src = 'js/app.js?v=13'; document.body.appendChild(s);
+    var s = document.createElement('script'); s.src = 'js/app.js?v=15'; document.body.appendChild(s);
   }
 
   async function iniciar() {

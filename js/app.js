@@ -67,8 +67,27 @@
     const s = S.stats[id] || (S.stats[id] = { t: 0, a: 0 });
     s.t++; if (ok) s.a++; s.u = ok ? 1 : 0; s.d = Date.now();
     anotarDia(id, ok, s.d);
+    agendarRevisao(id, ok, s.d);
     USO.somar(1, ok ? 1 : 0, 0);
   }
+  /* revisão espaçada: errou, volta amanhã; acertou uma vez, volta em 3 dias; acertou de novo, sai da fila */
+  const DIA = 86400000;
+  const inicioDia = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  function agendarRevisao(id, ok, ms) {
+    S.rev = S.rev || {};
+    const r = S.rev[id];
+    if (!ok) S.rev[id] = { n: 0, prox: inicioDia(ms) + DIA };
+    else if (r) { if (r.n >= 1) delete S.rev[id]; else S.rev[id] = { n: 1, prox: inicioDia(ms) + 3 * DIA }; }
+  }
+  /* quem já tinha erros antes da revisão espaçada: entram todos para hoje */
+  function garantirRevisao() {
+    if (S.rev) return;
+    S.rev = {};
+    for (const id in S.stats) if (S.stats[id].u === 0 && IDX[id]) S.rev[id] = { n: 0, prox: inicioDia(Date.now()) };
+    salvar();
+  }
+  const revVencidas = () => { const agora = Date.now(); return BANCO.filter(q => S.rev?.[q.id] && S.rev[q.id].prox <= agora); };
+  const revFuturas = () => { const h = inicioDia(Date.now()), r = { amanha: 0, depois: 0 }; for (const id in S.rev || {}) { if (!IDX[id]) continue; const p = S.rev[id].prox; if (p > Date.now()) (p < h + 2 * DIA ? r.amanha++ : r.depois++); } return r; };
   /* diário: respostas por dia, matéria e origem, usado no painel de desempenho */
   const chaveDia = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   function anotarDia(id, ok, ms) {
@@ -195,7 +214,7 @@
     const r = (location.hash.slice(1) || 'inicio').split('/')[0];
     $$('.nav a').forEach(a => a.classList.toggle('ativo', a.dataset.r === r));
     app.onclick = null; app.oninput = null;
-    app.onmousemove = null; app.onmouseleave = null;
+    app.onmousemove = null; app.onmouseleave = null; app.onchange = null;
     (rotas[r] || vInicio)();
     window.scrollTo(0, 0);
   }
@@ -301,6 +320,7 @@
         </div>
         <div class="hero-acoes"><a class="btn btn-ouro" href="#simulado">Fazer simulado</a><a class="btn btn-claro" href="#estudar">Estudar por matéria</a></div>
       </section>
+      ${htmlRetaFinal(dias)}
       <section class="cards">
         ${card('Questões no banco', BANCO.length)}${card('Questões já vistas', g.vistas)}${card('Taxa de acerto', g.t ? pct(g.a, g.t) + '%' : '—')}<div class="card card-global"><span>Simulados feitos no site</span><b id="cont-global">…</b><small>somando todos que usam o link · seus: ${S.historico.length}</small></div>
       </section>
@@ -318,8 +338,53 @@
     CONT.atualizar();
     app.onclick = e => {
       const t = e.target.closest('[data-estudar]');
-      if (t) { preSel = [t.dataset.estudar]; sessao = null; navegar('estudar'); }
+      if (t) { preSel = [t.dataset.estudar]; sessao = null; navegar('estudar'); return; }
+      const r = e.target.closest('[data-reta]'); if (!r) return;
+      const n = +r.dataset.n;
+      if (r.dataset.reta === 'rev') { sessao = null; iniciarSessao(priorizar(revVencidas())); }
+      else if (r.dataset.reta === 'bloco') { sessao = null; iniciarBlocoFoco(n); }
+      else if (r.dataset.reta === 'leve') { sessao = null; iniciarSessao(priorizar(BANCO.filter(q => q.m === 'etica' && (ehOficial(q) || ehSimulador(q)))).slice(0, n)); }
+      else if (r.dataset.reta === 'sim') { if (S.simAtual) return navegar('simulado'); criarSimulado(n, n === ED.totalQuestoes ? ED.duracaoMin : Math.round(n * ED.duracaoMin / ED.totalQuestoes), n === ED.totalQuestoes ? 'Simulado completo' : 'Meio simulado'); }
     };
+  }
+
+  /* matérias que mais podem render pontos: peso na prova × o quanto ainda erra */
+  function prioMaterias() {
+    const pm = porMateria();
+    return MAT.map(m => { const x = pm[m.k], ap = x.t ? x.a / x.t : null; return { m, x, ap, prio: m.q * (ap == null ? 0.6 : 1 - ap) * (x.vistas < 5 ? 1.15 : 1) }; }).sort((a, b) => b.prio - a.prio);
+  }
+  /* reta final: uma tarefa principal por dia, conforme quantos dias faltam */
+  function tarefaDoDia(d) {
+    if (d === 1) return { tipo: 'leve', n: 20, t: 'Véspera: revisão leve', s: '20 questões de Ética e as revisões do dia. Sem simulado: durma cedo.' };
+    if (d === 7 || d === 3) return { tipo: 'sim', n: 80, t: 'Simulado completo', s: '80 questões em 5 horas, no horário da prova (13h às 18h), se puder.' };
+    if (d % 2 === 0) return { tipo: 'sim', n: 40, t: 'Meio simulado', s: '40 questões proporcionais em 2h30.' };
+    return { tipo: 'bloco', n: 30, t: 'Bloco de pontos fracos', s: '30 questões nas 3 matérias que mais podem render pontos agora.' };
+  }
+  function tarefaFeita(tf) {
+    const h = inicioDia(Date.now()), hoje = S.diario?.[chaveDia(h)];
+    if (tf.tipo === 'sim') return S.historico.some(x => x.data >= h && x.total >= tf.n);
+    return (hoje?.t || 0) >= tf.n;
+  }
+  function iniciarBlocoFoco(n) {
+    const foco = prioMaterias().slice(0, 3), soma = foco.reduce((t, f) => t + f.m.q, 0);
+    let sel = [];
+    foco.forEach(f => { const k = Math.round(n * f.m.q / soma); sel = sel.concat(priorizar(BANCO.filter(q => q.m === f.m.k && (ehOficial(q) || ehSimulador(q)))).slice(0, k)); });
+    iniciarSessao(embaralhar(sel));
+  }
+  function htmlRetaFinal(dias) {
+    if (!(dias > 0 && dias <= 30)) return '';
+    const tf = tarefaDoDia(dias), feita = tarefaFeita(tf), venc = revVencidas().length, foco = prioMaterias().slice(0, 3);
+    const btn = feita ? '<span class="ok-tag">✓ feito hoje</span>' : tf.tipo === 'sim' ? `<button class="btn btn-ouro btn-sm" data-reta="sim" data-n="${tf.n}">Começar</button>` : `<button class="btn btn-ouro btn-sm" data-reta="${tf.tipo}" data-n="${tf.n}">Começar</button>`;
+    const prox = [];
+    for (let d = dias; d >= 1 && prox.length < 9; d--) { const t = tarefaDoDia(d), dt = new Date(inicioDia(Date.now()) + (dias - d) * DIA); prox.push(`<li class="${d === dias ? 'hoje' : ''}"><b>${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}</b><span>${t.t}</span></li>`); }
+    return `<section class="painel reta">
+      <div class="painel-topo"><h2>Reta final · hoje</h2><span class="mudo">faltam ${dias} dia(s)</span></div>
+      <ol class="reta-hoje">
+        <li class="${venc ? '' : 'feito'}"><div><b>Revisões do dia</b><small>${venc ? `${venc} questão(ões) que você errou voltaram para revisão.` : 'Nenhuma revisão pendente hoje.'}</small></div>${venc ? '<button class="btn btn-ouro btn-sm" data-reta="rev">Revisar</button>' : '<span class="ok-tag">✓ em dia</span>'}</li>
+        <li class="${feita ? 'feito' : ''}"><div><b>${tf.t}</b><small>${tf.s}${tf.tipo === 'bloco' ? ` Hoje: ${foco.map(f => esc(f.m.n)).join(', ')}.` : ''}</small></div>${btn}</li>
+      </ol>
+      <details class="reta-plano"><summary>Ver o plano até a prova</summary><ul>${prox.join('')}<li><b>${fmtData(S.config.dataProva).replace(/\/\d{4}$/, '')}</b><span>Prova. Chegue cedo, com documento e caneta preta transparente.</span></li></ul></details>
+    </section>`;
   }
 
   /* ---------- ESTUDO POR MATÉRIA ---------- */
@@ -331,22 +396,25 @@
     app.innerHTML = `
       <h1 class="titulo">Estudar por matéria</h1>
       <p class="mudo">Correção na hora, com comentário e base legal. Atalhos: A–D (ou 1–4) para responder, Enter para avançar, ← para voltar.</p>
-      <section class="painel">
-        <div class="painel-topo"><h2>Matérias</h2><div class="grupo-bt"><button class="btn btn-sm btn-linha" data-acao="todas">Todas</button><button class="btn btn-sm btn-linha" data-acao="nenhuma">Nenhuma</button></div></div>
-        <div class="grade-mat">${MAT.map(m => { const x = pm[m.k]; return `<label class="mat"><input type="checkbox" name="mat" value="${m.k}" ${sel.has(m.k) ? 'checked' : ''}><span class="mat-n">${esc(m.n)} <small>(${m.q} na prova)</small></span><span class="mat-i">${x.total} no banco · ${x.t ? pct(x.a, x.t) + '% de acerto' : 'não iniciada'}${x.erradas ? ` · ${x.erradas} a revisar` : ''}</span></label>`; }).join('')}</div>
-      </section>
       <section class="painel form-linha">
         <label>Origem das questões<select id="origem">${(() => { const no = BANCO.filter(ehOficial).length, ns = BANCO.filter(ehSimulador).length, sv = sessionStorage.getItem('estOrigem') || 'ambas'; return [['ambas', `Ambas (${(no + ns).toLocaleString('pt-BR')})`], ['oficial', `Só provas oficiais da OAB (${no.toLocaleString('pt-BR')})`], ['simulador', `Só questões do simulador (${ns.toLocaleString('pt-BR')})`]].map(([v, t]) => `<option value="${v}" ${v === sv ? 'selected' : ''}>${t}</option>`).join(''); })()}</select></label>
         <label>Quais questões<select id="filtro"><option value="todas">Todas (as menos vistas primeiro)</option><option value="ineditas">Só as que nunca respondi</option><option value="erradas">Só as que errei da última vez</option></select></label>
         <label>Quantidade<select id="qtd"><option>10</option><option selected>20</option><option>30</option><option>50</option><option value="0">Todas disponíveis</option></select></label>
         <button class="btn btn-ouro" data-acao="iniciar">Começar</button>
       </section>
+      <section class="painel"><details class="mat-det" id="matDet"${window.innerWidth > 820 ? ' open' : ''}><summary>Matérias <small id="matResumo"></small></summary>
+        <div class="painel-topo"><span class="mudo">Marque as que quer treinar</span><div class="grupo-bt"><button class="btn btn-sm btn-linha" data-acao="todas">Todas</button><button class="btn btn-sm btn-linha" data-acao="nenhuma">Nenhuma</button></div></div>
+        <div class="grade-mat">${MAT.map(m => { const x = pm[m.k]; return `<label class="mat"><input type="checkbox" name="mat" value="${m.k}" ${sel.has(m.k) ? 'checked' : ''}><span class="mat-n">${esc(m.n)} <small>(${m.q} na prova)</small></span><span class="mat-i">${x.total} no banco · ${x.t ? pct(x.a, x.t) + '% de acerto' : 'não iniciada'}${x.erradas ? ` · ${x.erradas} a revisar` : ''}</span></label>`; }).join('')}</div>
+      </details></section>
       <p id="msg" class="msg"></p>`;
+    const resumoMat = () => { const n = $$('input[name=mat]:checked').length; $('#matResumo').textContent = n === MAT.length ? 'todas as ' + n : n ? n + ' de ' + MAT.length : 'nenhuma marcada'; };
+    resumoMat(); app.onchange = e => { if (e.target.name === 'mat') resumoMat(); };
     app.onclick = e => {
       const a = e.target.closest('[data-acao]')?.dataset.acao;
-      if (a === 'todas' || a === 'nenhuma') $$('input[name=mat]').forEach(c => c.checked = a === 'todas');
+      if (a === 'todas' || a === 'nenhuma') { $$('input[name=mat]').forEach(c => c.checked = a === 'todas'); resumoMat(); }
       if (a === 'iniciar') {
         const mats = new Set($$('input[name=mat]:checked').map(c => c.value));
+        if (!mats.size) { $('#msg').textContent = 'Marque pelo menos uma matéria.'; $('#matDet').open = true; return; }
         const f = $('#filtro').value, n = +$('#qtd').value, o = $('#origem').value;
         sessionStorage.setItem('estOrigem', o);
         let pool = BANCO.filter(q => mats.has(q.m));
@@ -584,7 +652,9 @@
     app.innerHTML = `
       <h1 class="titulo">Caderno de erros</h1>
       <p class="mudo">Questões que você errou na última vez que respondeu. Quando acertar de novo, ela sai daqui.</p>
+      ${(() => { const v = revVencidas().length, f = revFuturas(); return `<section class="painel rev-esp"><div><h2>Revisão espaçada</h2><p class="mudo">A questão errada volta no dia seguinte. Acertou, volta em 3 dias. Acertou de novo, sai da fila.</p><p>${v ? `<b>${v}</b> para revisar hoje` : 'Nada para revisar hoje'} · ${f.amanha} amanhã · ${f.depois} nos próximos dias</p></div>${v ? '<button class="btn btn-ouro" data-acao="revisar">Revisar as de hoje</button>' : ''}</section>`; })()}
       ${errs.length ? `<section class="painel form-linha"><label>Matéria<select id="fm"><option value="">Todas (${errs.length})</option>${MAT.map(m => { const n = errs.filter(q => q.m === m.k).length; return n ? `<option value="${m.k}">${esc(m.n)} (${n})</option>` : ''; }).join('')}</select></label><button class="btn btn-ouro" data-acao="refazer">Refazer estas questões</button></section><div id="lista-err"></div>` : '<section class="painel"><p class="mudo">Nenhum erro pendente. Ou você ainda não começou, ou está indo muito bem.</p></section>'}`;
+    app.onclick = e => { if (e.target.closest('[data-acao=revisar]')) { sessao = null; iniciarSessao(priorizar(revVencidas())); } };
     if (!errs.length) return;
     const filtradas = () => { const m = $('#fm').value; return errs.filter(q => !m || q.m === m); };
     const pintar = () => {
@@ -592,7 +662,7 @@
     };
     pintar();
     $('#fm').onchange = pintar;
-    app.onclick = e => { if (e.target.closest('[data-acao=refazer]')) iniciarSessao(priorizar(filtradas())); };
+    app.onclick = e => { if (e.target.closest('[data-acao=revisar]')) { sessao = null; iniciarSessao(priorizar(revVencidas())); } else if (e.target.closest('[data-acao=refazer]')) iniciarSessao(priorizar(filtradas())); };
   }
 
   /* ---------- DESEMPENHO ---------- */
@@ -850,6 +920,6 @@
       else if ((S.custom || []).length) await IDB.gravar('custom', S.custom); // migra do localStorage
       customSalvo = S.custom; salvar();
     } catch (e) { /* sem IndexedDB: segue com o que houver */ }
-    montarBanco(); garantirDiario(); render();
+    montarBanco(); garantirDiario(); garantirRevisao(); render();
   })();
 })();
