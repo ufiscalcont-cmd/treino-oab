@@ -46,9 +46,63 @@
     } catch (e) { return ''; }
   }
   function salvar() {
+    NUVEM.agendar();
     try { const c = S.custom; S.custom = undefined; localStorage.setItem(LS, JSON.stringify(S)); S.custom = c; } catch (e) { /* ignora */ }
     if (S.custom !== customSalvo) { customSalvo = S.custom; IDB.gravar('custom', S.custom || []).catch(() => toast('Não consegui guardar as questões importadas neste navegador.')); }
   }
+
+  /* ---------- progresso na conta do aluno (Supabase) ----------
+     O navegador guarda uma cópia; a conta guarda a oficial. Ao abrir, as duas são mescladas:
+     para cada questão vale a resposta mais recente, o histórico de simulados é unido e,
+     no diário, fica o dia com mais registros. Questões importadas não sobem. */
+  function mesclar(a, b) {
+    const zer = Math.max(a.zerado || 0, b.zerado || 0), r = Object.assign(estadoPadrao(), a);
+    r.zerado = zer || undefined;
+    const vivo = (x, ms) => !zer || (ms || 0) >= zer;
+    r.stats = {};
+    for (const o of [a.stats || {}, b.stats || {}]) for (const id in o) { const v = o[id]; if (!vivo(v, v.d)) continue; if (!r.stats[id] || (v.d || 0) > (r.stats[id].d || 0)) r.stats[id] = v; }
+    r.rev = {};
+    for (const id in r.stats) { const dono = (b.stats?.[id] === r.stats[id]) ? b : a; if (dono.rev?.[id]) r.rev[id] = dono.rev[id]; else if (!dono.rev && r.stats[id].u === 0) r.rev[id] = { n: 0, prox: 0 }; }
+    const hist = {}; for (const h of (a.historico || []).concat(b.historico || [])) if (vivo(h, h.data)) hist[h.data + '|' + h.nome] = h;
+    r.historico = Object.values(hist).sort((x, y) => x.data - y.data);
+    r.diario = {}; const zd = zer ? new Date(zer).toISOString().slice(0, 10) : '';
+    for (const o of [a.diario || {}, b.diario || {}]) for (const k in o) { if (zd && k < zd) continue; if (!r.diario[k] || o[k].t > r.diario[k].t) r.diario[k] = o[k]; }
+    if (!a.diario && !b.diario) delete r.diario;
+    r.simAtual = a.simAtual || b.simAtual || null;
+    r.config = Object.assign({}, b.config || {}, a.config || {});
+    return r;
+  }
+  const NUVEM = {
+    t: null, pronto: false, falhou: false, ult: 0,
+    disponivel() { return !!(window.ACESSO?.sb && window.ACESSO.uid && !window.ACESSO.nuvem?.erro); },
+    iniciar() {
+      const A = window.ACESSO; if (!A?.uid) return;
+      if (S.dono && S.dono !== A.uid) { const c = S.custom; S = estadoPadrao(); S.custom = c; } // outro aluno usou este navegador
+      S.dono = A.uid;
+      if (A.nuvem?.dados) { const c = S.custom; S = mesclar(S, A.nuvem.dados); S.custom = c; S.dono = A.uid; }
+      this.pronto = true;
+      if (this.disponivel()) this.enviar();
+    },
+    agendar() { if (!this.pronto || !this.disponivel()) return; clearTimeout(this.t); this.t = setTimeout(() => this.enviar(), 4000); },
+    async enviar() {
+      clearTimeout(this.t); this.t = null;
+      if (!this.disponivel()) return;
+      const d = Object.assign({}, S); delete d.custom; delete d.dono;
+      try {
+        const r = await window.ACESSO.sb.from('progresso').upsert({ user_id: window.ACESSO.uid, dados: d, atualizado: new Date().toISOString() });
+        if (r.error) throw r.error;
+        this.falhou = false; this.ult = Date.now();
+      } catch (e) { this.falhou = true; }
+      const el = document.getElementById('nuvem-status'); if (el) el.innerHTML = NUVEM.status();
+    },
+    status() {
+      if (!window.ACESSO?.uid) return 'Progresso guardado só neste navegador.';
+      if (!this.disponivel()) return 'Não consegui falar com o servidor ao abrir: por enquanto o progresso fica só neste navegador.';
+      if (this.falhou) return 'A última sincronização falhou. Tento de novo na próxima resposta.';
+      return this.ult ? `Progresso salvo na sua conta às ${new Date(this.ult).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Entre em outro aparelho e ele estará lá.` : 'Progresso sincronizado com a sua conta.';
+    }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && NUVEM.t) NUVEM.enviar(); });
 
   /* ---------- banco ---------- */
   let BANCO = [], IDX = {};
@@ -276,7 +330,28 @@
         ${ver.map(x => `<tr data-busca="${esc((x.nome + ' ' + x.email).toLowerCase())}"><td>${esc(x.nome || '—')}</td><td>${esc(x.email)}</td><td>${fmtDataHora(new Date(x.criado_em).getTime())}</td><td class="num">${(U[x.id]?.resolvidas || 0).toLocaleString('pt-BR')}</td><td class="num">${U[x.id]?.resolvidas ? pct(U[x.id].acertos, U[x.id].resolvidas) + '%' : '—'}</td><td class="num">${U[x.id]?.simulados || 0}</td><td>${U[x.id]?.ultimo_uso ? fmtDataHora(new Date(U[x.id].ultimo_uso).getTime()) : '—'}</td><td><span class="st st-${x.status}">${rot[x.status]}</span></td>
           <td class="acoes">${x.status !== 'liberado' ? `<button class="btn btn-sm btn-ouro" data-st="liberado" data-id="${x.id}">Liberar</button>` : ''}${x.status !== 'bloqueado' ? `<button class="btn btn-sm btn-perigo" data-st="bloqueado" data-id="${x.id}">Bloquear</button>` : ''}</td></tr>`).join('')}
         </tbody></table>` : '<p class="mudo">Ninguém nesta lista.</p>'}
+      </section>
+      <section class="painel"><h2>Atualizar questões do servidor</h2>
+        <p class="mudo">Envie o arquivo <b>atualizacao-questoes.json</b> gerado no repositório privado. As questões com o mesmo código são substituídas; as demais ficam como estão. Os alunos recebem a versão nova na próxima vez que abrirem o site.</p>
+        <label class="btn btn-linha">Escolher arquivo<input type="file" id="fQuest" accept=".json,application/json" hidden></label>
+        <p id="adm-up" class="mudo"></p>
       </section>`;
+    app.onchange = async e => {
+      if (e.target.id !== 'fQuest') return;
+      const st = $('#adm-up');
+      try {
+        const rows = await lerArquivo(e.target);
+        if (!Array.isArray(rows) || !rows.every(x => x && x.id && x.m && x.dados && Array.isArray(x.dados.a))) throw new Error('Arquivo fora do formato esperado.');
+        if (!(await modal(`<h3>Atualizar ${rows.length} questões?</h3><p>Elas substituem as versões atuais no servidor.</p>`, [{ t: 'Cancelar', v: false }, { t: 'Atualizar', v: true, cls: 'btn-ouro' }]))) return;
+        for (let i = 0; i < rows.length; i += 400) {
+          const r = await AC.sb.from('questoes').upsert(rows.slice(i, i + 400));
+          if (r.error) throw new Error(`lote ${i + 1}: ${r.error.message}`);
+          st.textContent = `Enviadas ${Math.min(i + 400, rows.length)} de ${rows.length}…`;
+        }
+        st.textContent = `Pronto: ${rows.length} questões atualizadas.`; toast('Questões atualizadas no servidor.');
+      } catch (err) { st.textContent = 'Não foi possível atualizar: ' + err.message; }
+      e.target.value = '';
+    };
     app.oninput = e => { if (e.target.id === 'adm-busca') { const t = e.target.value.toLowerCase(); $$('.tab-adm tbody tr').forEach(tr => tr.style.display = tr.dataset.busca.includes(t) ? '' : 'none'); } };
     app.onclick = async e => {
       const f = e.target.closest('[data-f]'); if (f) { sessionStorage.setItem('admFiltro', f.dataset.f); return vAdmin(); }
@@ -860,8 +935,9 @@
         <label>Data da prova<input type="date" id="cData" value="${S.config.dataProva}"></label>
         <label class="chk"><input type="checkbox" id="cEmb" ${S.config.embaralhar ? 'checked' : ''}> Embaralhar a ordem das alternativas</label>
         <button class="btn btn-ouro" data-acao="salvar">Salvar</button></div></section>
-      <section class="painel"><h2>Backup do progresso</h2>
-        <p class="mudo">O progresso fica guardado só neste navegador. Para usar em outro computador ou celular, exporte aqui e importe lá.</p>
+      <section class="painel"><h2>Progresso e backup</h2>
+        <p id="nuvem-status">${NUVEM.status()}</p>
+        <p class="mudo">As questões da FGV importadas ficam só neste aparelho: em outro, importe o arquivo de novo. O backup em arquivo continua disponível.</p>
         <div class="grupo-bt"><button class="btn btn-linha" data-acao="exportar">Exportar progresso</button><label class="btn btn-linha">Importar progresso<input type="file" id="fBackup" accept=".json,application/json" hidden></label></div></section>
       <section class="painel"><h2>Questões extras</h2>
         <p class="mudo">Importe um arquivo JSON com mais questões (formato no README e no modelo). Hoje há <b>${(S.custom || []).length}</b> questão(ões) importada(s). Não há limite fixo: o espaço cresce conforme você importa.</p><p class="mudo" id="espaco"></p>
@@ -875,10 +951,10 @@
       if (a === 'exportar') baixar(`oab-progresso-${new Date().toISOString().slice(0, 10)}.json`, S);
       if (a === 'modelo') baixar('modelo-questoes.json', [{ m: 'civil', e: 'Enunciado da questão.', a: ['Alternativa correta (sempre a primeira)', 'Errada 1', 'Errada 2', 'Errada 3'], x: 'Comentário explicando o gabarito.', f: 'CC, art. 000' }]);
       if (a === 'limparCustom') { if (await modal('<h3>Remover questões importadas?</h3>', [{ t: 'Cancelar', v: false }, { t: 'Remover', v: true, cls: 'btn-perigo' }])) { S.custom = []; salvar(); montarBanco(); vConfig(); } }
-      if (a === 'zerar') { if (await modal('<h3>Zerar todo o progresso?</h3><p>Não dá para desfazer. Exporte um backup antes se quiser guardar.</p>', [{ t: 'Cancelar', v: false }, { t: 'Zerar', v: true, cls: 'btn-perigo' }])) { const c = S.config, cu = S.custom; S = estadoPadrao(); S.config = c; S.custom = cu; salvar(); sessao = null; toast('Progresso zerado.'); vConfig(); } }
+      if (a === 'zerar') { if (await modal('<h3>Zerar todo o progresso?</h3><p>Não dá para desfazer. Exporte um backup antes se quiser guardar.</p>', [{ t: 'Cancelar', v: false }, { t: 'Zerar', v: true, cls: 'btn-perigo' }])) { const c = S.config, cu = S.custom; S = estadoPadrao(); S.config = c; S.custom = cu; S.zerado = Date.now(); S.dono = window.ACESSO?.uid; salvar(); NUVEM.enviar(); sessao = null; toast('Progresso zerado.'); vConfig(); } }
     };
     $('#fBackup').onchange = async e => {
-      try { const o = await lerArquivo(e.target); if (!o || typeof o !== 'object' || !o.stats) throw new Error('Esse arquivo não parece um backup do app.'); S = Object.assign(estadoPadrao(), o); salvar(); montarBanco(); toast('Progresso importado.'); vConfig(); }
+      try { const o = await lerArquivo(e.target); if (!o || typeof o !== 'object' || !o.stats) throw new Error('Esse arquivo não parece um backup do app.'); { const cu = S.custom; S = mesclar(S, o); S.custom = cu; S.dono = window.ACESSO?.uid; } salvar(); montarBanco(); toast('Progresso importado.'); vConfig(); }
       catch (err) { toast(err.message); }
     };
     $('#fQuest').onchange = async e => {
@@ -920,6 +996,7 @@
       else if ((S.custom || []).length) await IDB.gravar('custom', S.custom); // migra do localStorage
       customSalvo = S.custom; salvar();
     } catch (e) { /* sem IndexedDB: segue com o que houver */ }
+    NUVEM.iniciar(); salvar();
     montarBanco(); garantirDiario(); garantirRevisao(); render();
   })();
 })();

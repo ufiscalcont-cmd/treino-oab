@@ -198,7 +198,7 @@
       var a = document.createElement('a'); a.href = '#admin'; a.dataset.r = 'admin'; a.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.5.6 4 2.5 4 6"/></svg><span>Alunos</span>';
       nav.insertBefore(a, nav.querySelector('[data-r=config]'));
     }
-    var s = document.createElement('script'); s.src = 'js/app.js?v=15'; document.body.appendChild(s);
+    var s = document.createElement('script'); s.src = 'js/app.js?v=16'; document.body.appendChild(s);
   }
 
   async function iniciar() {
@@ -224,6 +224,11 @@
     } catch (e) {
       return tela('<h1>Não consegui carregar as questões</h1><p class="mudo">' + traduzir(e) + '</p><p><button class="btn btn-ouro" onclick="location.reload()">Tentar de novo</button></p>');
     }
+    try {
+      var pg = await sb.from('progresso').select('dados,atualizado').eq('user_id', sess.user.id).maybeSingle();
+      window.ACESSO.nuvem = pg.error ? { erro: true } : { dados: pg.data ? pg.data.dados : null };
+    } catch (e) { window.ACESSO.nuvem = { erro: true }; }
+    window.ACESSO.uid = sess.user.id;
     carregarApp();
   }
 
