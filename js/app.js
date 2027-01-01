@@ -587,6 +587,13 @@
   /* ---------- SIMULADO ---------- */
   function distribuir(total) {
     const r = {}; let usado = 0;
+    if (total < 10) {
+      // poucas questões: sorteia as matérias pelo peso no Exame, para não cair sempre nas mesmas
+      MAT.forEach(m => r[m.k] = 0);
+      const soma = MAT.reduce((a, m) => a + m.q, 0);
+      for (let i = 0; i < total; i++) { let x = Math.random() * soma; const m = MAT.find(m => (x -= m.q) < 0) || MAT[0]; r[m.k]++; }
+      return r;
+    }
     const fr = MAT.map(m => { const v = m.q * total / ED.totalQuestoes; r[m.k] = Math.floor(v); usado += r[m.k]; return { k: m.k, f: v - Math.floor(v), q: m.q }; })
       .sort((a, b) => b.f - a.f || b.q - a.q);
     let j = 0; while (usado < total) { r[fr[j % fr.length].k]++; usado++; j++; }
@@ -602,7 +609,7 @@
     let sel = []; const usados = new Set();
     MAT.forEach(m => priorizar(pool.filter(q => q.m === m.k)).slice(0, dist[m.k]).forEach(q => { sel.push(q); usados.add(q.id); }));
     if (sel.length < total) sel = sel.concat(priorizar(pool.filter(q => !usados.has(q.id))).slice(0, total - sel.length));
-    if (sel.length < total) { min = Math.max(5, Math.round(min * sel.length / total)); toast(`Só há ${sel.length} questões dessa origem. O simulado foi montado com ${sel.length}, e o tempo foi ajustado.`); }
+    if (sel.length < total) { min = Math.max(1, Math.round(min * sel.length / total)); toast(`Só há ${sel.length} questões dessa origem. O simulado foi montado com ${sel.length}, e o tempo foi ajustado.`); }
     sel.sort((a, b) => MAP[a.m].ordem - MAP[b.m].ordem);
     const agora = Date.now();
     S.simAtual = { nome, corrigir: !!S.config.corrigirSim, total: sel.length, min, inicio: agora, fim: agora + min * 60000, i: 0, avisos: {}, itens: sel.map(q => ({ id: q.id, ordem: ordemAlt(q), resp: null, marcada: false, riscadas: [] })) };
@@ -626,20 +633,22 @@
     const presets = [
       { n: 'Simulado completo', t: 80, m: ED.duracaoMin, d: 'Igual à prova: 80 questões na ordem e na proporção do Exame, em 5 horas.' },
       { n: 'Meio simulado', t: 40, m: ED.duracaoMin / 2, d: '40 questões proporcionais em 2h30. Cabe num dia de semana.' },
-      { n: 'Simulado rápido', t: 20, m: ED.duracaoMin / 4, d: '20 questões em 1h15, no ritmo real de 3min45s por questão.' }
+      { n: 'Simulado rápido', t: 20, m: ED.duracaoMin / 4, d: '20 questões em 1h15, no ritmo real de 3min45s por questão.' },
+      { n: 'Cinco questões', t: 5, m: 19, d: '5 questões sorteadas pelo peso das matérias, em 19 minutos. Bom para um intervalo.' },
+      { n: 'Uma questão', t: 1, m: 4, d: 'Uma questão com o tempo real da prova (cerca de 4 minutos). Para treinar o ritmo.' }
     ];
     app.innerHTML = `
       <h1 class="titulo">Simulados cronometrados</h1>
       <p class="mudo">O relógio continua correndo se você fechar a página. Quando o tempo acaba, a prova é entregue sozinha. Questões que você ainda não viu entram primeiro.</p>
       <label class="painel sel-orig">Origem das questões<select id="sOrigem">${(() => { const no = BANCO.filter(ehOficial).length, ns = BANCO.filter(ehSimulador).length, sv = S.config.simOrigem || 'ambas'; return [['ambas', `Ambas (${(no + ns).toLocaleString('pt-BR')})`], ['oficial', `Só provas oficiais da OAB (${no.toLocaleString('pt-BR')})`], ['simulador', `Só questões do simulador (${ns.toLocaleString('pt-BR')})`]].map(([v, t]) => `<option value="${v}" ${v === sv ? 'selected' : ''}>${t}</option>`).join(''); })()}</select></label>
       <label class="chk painel chk-corr"><input type="checkbox" id="cCorr" ${S.config.corrigirSim ? 'checked' : ''}> <span><b>Corrigir na hora:</b> ao responder, a questão já mostra se acertou e, quando errar, a explicação com o fundamento. A resposta fica travada. Desmarcado, o simulado funciona como a prova, com a correção só no fim.</span></label>
-      <div class="presets">${presets.map((p, i) => `<div class="preset"><h3>${p.n}</h3><p class="grande">${p.t} <small>questões · ${fmtMin(p.m)}</small></p><p class="mudo">${p.d}</p><button class="btn btn-ouro" data-preset="${i}">Iniciar</button></div>`).join('')}
+      <div class="presets">${presets.map((p, i) => `<div class="preset"><h3>${p.n}</h3><p class="grande">${p.t} <small>${p.t === 1 ? 'questão' : 'questões'} · ${fmtMin(p.m)}</small></p><p class="mudo">${p.d}</p><button class="btn btn-ouro" data-preset="${i}">Iniciar</button></div>`).join('')}
         <div class="preset"><h3>Personalizado</h3>
-          <div class="form-col"><label>Questões<input type="number" id="pq" min="5" max="${BANCO.length}" value="30"></label><label>Minutos<input type="number" id="pmin" min="5" max="600" value="113"></label></div>
+          <div class="form-col"><label>Questões<input type="number" id="pq" min="1" max="${BANCO.length}" value="30"></label><label>Minutos<input type="number" id="pmin" min="1" max="600" value="113"></label></div>
           <p class="mudo">Distribuição proporcional ao peso de cada matéria. O tempo sugerido segue o ritmo da prova.</p><button class="btn btn-ouro" data-acao="pers">Iniciar</button></div>
       </div>
       ${(() => { const pv = provasOficiais(); return pv.length ? `<h2 class="titulo">Provas oficiais da FGV</h2><p class="mudo">Refaça uma prova aplicada, na ordem original e com o tempo proporcional (5 horas para 80 questões). Questões anuladas ficam de fora.</p><div class="presets">${pv.map(x => { const st = x.qs.filter(q => S.stats[q.id]?.t).length; return `<div class="preset"><h3>${esc(x.p)}</h3><p class="grande">${x.qs.length} <small>questões · ${fmtMin(Math.round(ED.duracaoMin * x.qs.length / ED.totalQuestoes))}</small></p><p class="mudo">${st ? `${st} já respondida(s) em outras sessões.` : 'Ainda não feita.'}</p><button class="btn btn-ouro" data-oficial="${esc(x.p)}">Fazer esta prova</button></div>`; }).join('')}</div>` : `<p class="mudo">Para fazer provas oficiais da FGV, importe o arquivo de questões reais em ⚙ → Importar questões.</p>`; })()}`;
-    app.oninput = e => { if (e.target.id === 'pq') $('#pmin').value = Math.round((+e.target.value || 0) * ED.duracaoMin / ED.totalQuestoes); };
+    app.oninput = e => { if (e.target.id === 'pq') $('#pmin').value = Math.max(1, Math.round((+e.target.value || 0) * ED.duracaoMin / ED.totalQuestoes)); };
     $('#cCorr').onchange = e => { S.config.corrigirSim = e.target.checked; salvar(); };
     $('#sOrigem').onchange = e => { S.config.simOrigem = e.target.value; salvar(); };
     app.onclick = e => {
@@ -648,7 +657,7 @@
       const p = e.target.closest('[data-preset]');
       if (p) { const x = presets[+p.dataset.preset]; criarSimulado(x.t, x.m, x.n); return; }
       if (e.target.closest('[data-acao=pers]')) {
-        const n = Math.min(BANCO.length, Math.max(5, +$('#pq').value || 0)), m = Math.max(5, +$('#pmin').value || 0);
+        const n = Math.min(BANCO.length, Math.max(1, +$('#pq').value || 0)), m = Math.max(1, +$('#pmin').value || 0);
         criarSimulado(n, m, `Personalizado (${n})`);
       }
     };
