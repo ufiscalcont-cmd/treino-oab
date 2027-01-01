@@ -1,12 +1,9 @@
 :root {
-  --azul: #13294b; --azul2: #1f3d6b; --ouro: #c8a24a; --ouro2: #dcb75c;
-  --fundo: #f3f4f7; --card: #ffffff; --txt: #1a2230; --mudo: #5d6979; --borda: #dce1e8;
-  --ok: #1d7f47; --okf: #e5f4eb; --nok: #b8382b; --nokf: #fbe9e7; --sel: #e7edf9; --selb: #3d64b0;
-  --raio: 12px; --sombra: 0 1px 2px rgba(16,24,40,.06), 0 2px 8px rgba(16,24,40,.05);
-}
-@media (prefers-color-scheme: dark) {
-  :root { --fundo: #0e1520; --card: #162030; --txt: #e6ebf2; --mudo: #98a4b5; --borda: #283548;
-    --okf: #123222; --nokf: #3a1b18; --sel: #1c2c48; --selb: #7c9ee3; --ok: #4cc283; --nok: #ef7a6c; }
+  color-scheme: dark;
+  --azul: #000000; --azul2: #141414; --ouro: #d4af37; --ouro2: #e6c65c;
+  --fundo: #0a0a0a; --card: #151515; --txt: #ededed; --mudo: #9a9a9a; --borda: #2a2a2a;
+  --ok: #4cc283; --okf: #10281b; --nok: #ef7a6c; --nokf: #361714; --sel: #1f1f1f; --selb: #d4af37;
+  --raio: 12px; --sombra: 0 1px 2px rgba(0,0,0,.6), 0 2px 10px rgba(0,0,0,.45);
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -70,7 +67,8 @@ h2 { font-size: 1.05rem; }
 .duas { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .duas .painel { margin: 0 0 1rem; }
 .aviso { background: #fff6dd; color: #5a4300; border: 1px solid #ecd48a; border-radius: var(--raio); padding: .75rem 1rem; margin-bottom: 1rem; display: flex; gap: .8rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-@media (prefers-color-scheme: dark) { .aviso { background: #33290c; color: #f3dc9a; border-color: #5c4a14; } }
+.aviso { background: #33290c; color: #f3dc9a; border-color: #5c4a14; }
+
 .nota { background: var(--sel); border-radius: 8px; padding: .6rem .8rem; font-size: .92rem; }
 
 .barra { display: inline-block; width: 110px; height: 8px; background: var(--borda); border-radius: 6px; overflow: hidden; vertical-align: middle; }
@@ -269,7 +267,8 @@ select, input[type=number], input[type=date] { font: inherit; padding: .5rem .6r
 .rev-esp { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .rev-esp h2 { margin: 0 0 .2rem; }
 .rev-esp p { margin: .2rem 0; }
-@media (prefers-color-scheme: dark) { .ok-tag { color: #6fd39b; } }
+.ok-tag { color: #6fd39b; }
+
 
 .plano li { display: grid; grid-template-columns: 1.4rem 3.2rem 1fr auto; align-items: center; gap: .5rem; padding: .3rem 0; border-bottom: 1px dashed var(--borda); }
 .plano li:last-child { border-bottom: 0; }
@@ -284,5 +283,23 @@ select, input[type=number], input[type=date] { font: inherit; padding: .5rem .6r
 .plano li.pl-hoje { font-weight: 600; }
 .plano li.pl-passado .pl-t { color: var(--mudo); }
 .pl-leg { font-size: .8rem; margin: .5rem 0 0; }
-@media (prefers-color-scheme: dark) { .plano .pl-r.bom { color: #6fd39b; } .plano .pl-r.medio { color: #e6c15a; } .plano .pl-r.ruim { color: #ff8a80; } }
+.plano .pl-r.bom { color: #6fd39b; } .plano .pl-r.medio { color: #e6c15a; } .plano .pl-r.ruim { color: #ff8a80; }
+
 @media (max-width: 480px) { .plano li { grid-template-columns: 1.4rem 2.8rem 1fr; } .plano .pl-r { grid-column: 3; text-align: left; } }
+
+/* tema preto */
+.topo { background: #000; border-bottom: 1px solid #222; }
+.hero { background: linear-gradient(135deg, #000 0%, #1a1a1a 100%); border: 1px solid #2a2a2a; }
+.selo { background: var(--ouro); color: #000; }
+.nav a { color: #bdbdbd; }
+.nav a.ativo { background: rgba(212,175,55,.14); color: var(--ouro); }
+input, select, textarea { background: #111; color: var(--txt); border-color: var(--borda); }
+::selection { background: rgba(212,175,55,.35); }
+.st-pendente { background: #33290c; color: #f3dc9a; }
+.st-bloqueado { background: #3a1616; color: #ff9b9b; }
+.st-liberado { background: #10281b; color: #7fe0a8; }
+.chip.on { background: var(--ouro); color: #000; border-color: var(--ouro); }
+.peso b { background: var(--ouro); color: #000; }
+.btn-claro-escuro { background: #1f1f1f; color: #fff; border-color: #333; }
+.toast { background: #1c1c1c; border: 1px solid var(--ouro); }
+@media (max-width: 820px) { .nav { border-top: 1px solid #222; } }
