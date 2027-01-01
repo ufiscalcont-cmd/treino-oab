@@ -68,6 +68,8 @@
     r.diario = {}; const zd = zer ? new Date(zer).toISOString().slice(0, 10) : '';
     for (const o of [a.diario || {}, b.diario || {}]) for (const k in o) { if (zd && k < zd) continue; if (!r.diario[k] || o[k].t > r.diario[k].t) r.diario[k] = o[k]; }
     if (!a.diario && !b.diario) delete r.diario;
+    const imp = {}; for (const y of (a.impressas || []).concat(b.impressas || [])) { if (!imp[y.id] || (y.corrigida && !imp[y.id].corrigida)) imp[y.id] = y; }
+    r.impressas = Object.values(imp).sort((p, q) => p.id - q.id).slice(-20);
     r.simAtual = a.simAtual || b.simAtual || null;
     const ri = [a.retaIni, b.retaIni].filter(Boolean); r.retaIni = ri.length ? Math.min(...ri) : undefined;
     r.config = Object.assign({}, b.config || {}, a.config || {});
@@ -263,13 +265,14 @@
 
   /* ---------- roteamento ---------- */
   let sessao = null, preSel = null;
-  const rotas = { inicio: vInicio, estudar: vEstudar, simulado: vSimulado, resultado: vResultado, erros: vErros, desempenho: vDesempenho, edital: vEdital, config: vConfig, admin: vAdmin };
+  const rotas = { inicio: vInicio, estudar: vEstudar, simulado: vSimulado, impressa: vImpressa, resultado: vResultado, erros: vErros, desempenho: vDesempenho, edital: vEdital, config: vConfig, admin: vAdmin };
   function navegar(r) { if (location.hash === '#' + r) render(); else location.hash = r; }
   function render() {
     const r = (location.hash.slice(1) || 'inicio').split('/')[0];
-    $$('.nav a').forEach(a => a.classList.toggle('ativo', a.dataset.r === r));
+    $$('.nav a').forEach(a => a.classList.toggle('ativo', a.dataset.r === (r === 'impressa' ? 'simulado' : r)));
     app.onclick = null; app.oninput = null;
     app.onmousemove = null; app.onmouseleave = null; app.onchange = null;
+    document.body.classList.remove('modo-impressao');
     (rotas[r] || vInicio)();
     window.scrollTo(0, 0);
   }
@@ -601,14 +604,19 @@
   }
   const ORIG_NOME = { oficial: 'só provas oficiais', simulador: 'só simulador' };
   function poolOrigem(o) { return o === 'oficial' ? BANCO.filter(ehOficial) : o === 'simulador' ? BANCO.filter(ehSimulador) : BANCO.filter(q => ehOficial(q) || ehSimulador(q)); }
-  function criarSimulado(total, min, nome) {
+  function montarSelecao(total) {
     const o = S.config.simOrigem || 'ambas', pool = poolOrigem(o);
-    if (!pool.length) { toast('Ainda não há provas oficiais neste aparelho. Importe o arquivo das provas da FGV em Configurações.'); return; }
-    if (ORIG_NOME[o]) nome += ` · ${ORIG_NOME[o]}`;
+    if (!pool.length) { toast('Ainda não há provas oficiais neste aparelho. Importe o arquivo das provas da FGV em Configurações.'); return null; }
     const dist = distribuir(total);
     let sel = []; const usados = new Set();
     MAT.forEach(m => priorizar(pool.filter(q => q.m === m.k)).slice(0, dist[m.k]).forEach(q => { sel.push(q); usados.add(q.id); }));
     if (sel.length < total) sel = sel.concat(priorizar(pool.filter(q => !usados.has(q.id))).slice(0, total - sel.length));
+    return { sel, o };
+  }
+  function criarSimulado(total, min, nome) {
+    const ms = montarSelecao(total); if (!ms) return;
+    let { sel, o } = ms;
+    if (ORIG_NOME[o]) nome += ` · ${ORIG_NOME[o]}`;
     if (sel.length < total) { min = Math.max(1, Math.round(min * sel.length / total)); toast(`Só há ${sel.length} questões dessa origem. O simulado foi montado com ${sel.length}, e o tempo foi ajustado.`); }
     sel.sort((a, b) => MAP[a.m].ordem - MAP[b.m].ordem);
     const agora = Date.now();
@@ -647,11 +655,21 @@
           <div class="form-col"><label>Questões<input type="number" id="pq" min="1" max="${BANCO.length}" value="30"></label><label>Minutos<input type="number" id="pmin" min="1" max="600" value="113"></label></div>
           <p class="mudo">Distribuição proporcional ao peso de cada matéria. O tempo sugerido segue o ritmo da prova.</p><button class="btn btn-ouro" data-acao="pers">Iniciar</button></div>
       </div>
+      <section class="painel impr-painel">
+        <h2>Prova impressa</h2>
+        <p class="mudo">Gere um caderno de prova para imprimir ou salvar em PDF e faça no papel, como no dia do Exame. Vem com folha de respostas e, se quiser, o gabarito numa página separada no fim. Depois, lance as letras marcadas aqui para corrigir e somar ao seu desempenho.</p>
+        <div class="form-col"><label>Questões<select id="iq">${[[80, '80 · prova completa (5h)'], [40, '40 · meia prova (2h30)'], [20, '20 questões (1h15)'], [10, '10 questões (38 min)'], [5, '5 questões (19 min)']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label></div>
+        <label class="chk"><input type="checkbox" id="iGab" ${S.config.imprGab !== false ? 'checked' : ''}> <span>Incluir o gabarito numa página separada no fim</span></label>
+        <button class="btn btn-ouro" data-acao="impr">Gerar prova para imprimir</button>
+        ${(S.impressas || []).length ? `<h3>Provas geradas</h3><table class="tab"><thead><tr><th>Data</th><th>Prova</th><th></th></tr></thead><tbody>${S.impressas.slice().reverse().map(x => `<tr><td>${fmtDataHora(x.data)}</td><td>${esc(x.nome)}${x.corrigida ? ' · <span class="txt-ok">corrigida</span>' : ''}</td><td class="acoes-imp"><a href="#impressa/${x.id}">Abrir / imprimir</a>${x.corrigida ? ` · <a href="#resultado/${x.corrigida}">Resultado</a>` : ` · <a href="#impressa/${x.id}/corrigir">Lançar respostas</a>`}</td></tr>`).join('')}</tbody></table>` : ''}
+      </section>
       ${(() => { const pv = provasOficiais(); return pv.length ? `<h2 class="titulo">Provas oficiais da FGV</h2><p class="mudo">Refaça uma prova aplicada, na ordem original e com o tempo proporcional (5 horas para 80 questões). Questões anuladas ficam de fora.</p><div class="presets">${pv.map(x => { const st = x.qs.filter(q => S.stats[q.id]?.t).length; return `<div class="preset"><h3>${esc(x.p)}</h3><p class="grande">${x.qs.length} <small>questões · ${fmtMin(Math.round(ED.duracaoMin * x.qs.length / ED.totalQuestoes))}</small></p><p class="mudo">${st ? `${st} já respondida(s) em outras sessões.` : 'Ainda não feita.'}</p><button class="btn btn-ouro" data-oficial="${esc(x.p)}">Fazer esta prova</button></div>`; }).join('')}</div>` : `<p class="mudo">Para fazer provas oficiais da FGV, importe o arquivo de questões reais em ⚙ → Importar questões.</p>`; })()}`;
     app.oninput = e => { if (e.target.id === 'pq') $('#pmin').value = Math.max(1, Math.round((+e.target.value || 0) * ED.duracaoMin / ED.totalQuestoes)); };
     $('#cCorr').onchange = e => { S.config.corrigirSim = e.target.checked; salvar(); };
     $('#sOrigem').onchange = e => { S.config.simOrigem = e.target.value; salvar(); };
+    $('#iGab').onchange = e => { S.config.imprGab = e.target.checked; salvar(); };
     app.onclick = e => {
+      if (e.target.closest('[data-acao=impr]')) { gerarImpressa(+$('#iq').value); return; }
       const of = e.target.closest('[data-oficial]');
       if (of) { simuladoOficial(of.dataset.oficial); return; }
       const p = e.target.closest('[data-preset]');
@@ -659,6 +677,106 @@
       if (e.target.closest('[data-acao=pers]')) {
         const n = Math.min(BANCO.length, Math.max(1, +$('#pq').value || 0)), m = Math.max(1, +$('#pmin').value || 0);
         criarSimulado(n, m, `Personalizado (${n})`);
+      }
+    };
+  }
+  /* ---------- PROVA IMPRESSA ---------- */
+  function gerarImpressa(total) {
+    const ms = montarSelecao(total); if (!ms) return;
+    const { sel, o } = ms;
+    sel.sort((a, b) => MAP[a.m].ordem - MAP[b.m].ordem);
+    const min = Math.max(1, Math.round(ED.duracaoMin * sel.length / ED.totalQuestoes));
+    const id = Date.now();
+    const x = { id, data: id, nome: `Prova impressa · ${sel.length} questões${ORIG_NOME[o] ? ' · ' + ORIG_NOME[o] : ''}`, min, gab: S.config.imprGab !== false, itens: sel.map(q => ({ id: q.id, ordem: embaralhar(q.a.map((_, i) => i)) })) };
+    S.impressas = (S.impressas || []).concat(x).slice(-20);
+    salvar();
+    navegar('impressa/' + id);
+  }
+  function vImpressa() {
+    const [, idS, sub] = location.hash.slice(1).split('/');
+    const x = (S.impressas || []).find(y => y.id === +idS);
+    if (!x) { app.innerHTML = '<p class="mudo">Prova não encontrada. Gere uma nova na tela de Simulado.</p>'; return; }
+    if (sub === 'corrigir') return vImpressaCorrigir(x);
+    app.dataset.view = 'impressa';
+    document.body.classList.add('modo-impressao');
+    const itens = x.itens.filter(i => IDX[i.id]);
+    const quem = window.ACESSO?.perfil ? (window.ACESSO.perfil.nome || window.ACESSO.perfil.email || '') : '';
+    let matAnt = '';
+    const qs = itens.map((it, n) => {
+      const q = IDX[it.id];
+      const cab = q.m !== matAnt ? `<h3 class="pi-mat">${esc(MAP[q.m].n)}</h3>` : ''; matAnt = q.m;
+      return `${cab}<div class="pi-q"><p class="pi-e"><b>${n + 1}.</b> ${texto(q.e)}</p><ol class="pi-a">${it.ordem.map((orig, pos) => `<li><b>(${LETRAS[pos]})</b> ${texto(q.a[orig])}</li>`).join('')}</ol></div>`;
+    }).join('');
+    const bolhas = itens.map((_, n) => `<div class="pi-fr-l"><span>${String(n + 1).padStart(2, '0')}</span>${'ABCD'.split('').map(l => `<i>${l}</i>`).join('')}</div>`).join('');
+    const gab = itens.map((it, n) => `<span><b>${n + 1}</b> ${LETRAS[it.ordem.indexOf(correta(IDX[it.id]))]}</span>`).join('');
+    app.innerHTML = `
+      <div class="pi-barra nao-imprimir">
+        <a class="btn btn-linha btn-sm" href="#simulado">← Voltar</a>
+        <button class="btn btn-ouro" data-acao="imprimir">Imprimir ou salvar em PDF</button>
+        <a class="btn btn-linha" href="#impressa/${x.id}/corrigir">Lançar respostas</a>
+        <label class="chk"><input type="checkbox" id="pGab" ${x.gab ? 'checked' : ''}> <span>Gabarito no fim</span></label>
+        <p class="mudo">Para PDF, escolha "Salvar como PDF" no destino da impressão. Papel A4, sem cabeçalhos do navegador.</p>
+      </div>
+      <div class="pi-doc">
+        <section class="pi-capa">
+          <p class="pi-sobre">Treino OAB · simulação da 1ª fase · ${esc(ED.exame || 'Exame de Ordem Unificado')}</p>
+          <h1>Caderno de prova</h1>
+          <p class="pi-info">${itens.length} questões objetivas · duração: ${fmtMin(x.min)} · gerada em ${fmtDataHora(x.data)} · código ${String(x.id).slice(-6)}</p>
+          <div class="pi-campos"><span>Nome: ______________________________________________</span><span>Início: ____:____</span><span>Término: ____:____</span></div>
+          <ol class="pi-instr">
+            <li>Cada questão tem quatro alternativas e apenas uma correta.</li>
+            <li>Marque as respostas na folha de respostas, no fim do caderno. Vale só o que estiver na folha.</li>
+            <li>Use caneta azul ou preta e não rasure a folha de respostas.</li>
+            <li>Nota mínima para aprovação: ${ED.notaMinima} de ${ED.totalQuestoes} (50%)${itens.length !== ED.totalQuestoes ? `; nesta prova, ${Math.ceil(itens.length * ED.notaMinima / ED.totalQuestoes)} de ${itens.length}` : ''}.</li>
+            <li>Ao terminar, lance suas respostas em Simulado → Prova impressa → Lançar respostas para ver a correção comentada.</li>
+          </ol>
+        </section>
+        <section class="pi-qs">${qs}</section>
+        <section class="pi-folha"><h2>Folha de respostas</h2><p class="pi-info">Código ${String(x.id).slice(-6)} · preencha completamente a letra escolhida</p><div class="pi-fr">${bolhas}</div></section>
+        <section class="pi-gab ${x.gab ? '' : 'oculto'}"><h2>Gabarito</h2><p class="pi-info">Código ${String(x.id).slice(-6)} · não olhe antes de terminar</p><div class="pi-gab-l">${gab}</div></section>
+        ${quem ? `<p class="pi-marca">Uso pessoal de ${esc(quem)}</p>` : ''}
+      </div>`;
+    $('#pGab').onchange = e => { x.gab = e.target.checked; salvar(); $('.pi-gab').classList.toggle('oculto', !x.gab); };
+    app.onclick = e => { if (e.target.closest('[data-acao=imprimir]')) window.print(); };
+  }
+  function vImpressaCorrigir(x) {
+    app.dataset.view = 'impressa-corr';
+    const itens = x.itens.filter(i => IDX[i.id]);
+    const resp = x.resp || (x.resp = itens.map(() => null));
+    const desenhar = () => {
+      const feitas = resp.filter(v => v != null).length;
+      app.innerHTML = `
+        <h1 class="titulo">Lançar respostas</h1>
+        <p class="mudo">${esc(x.nome)} · código ${String(x.id).slice(-6)} · ${fmtDataHora(x.data)}</p>
+        <section class="painel"><p>Toque na letra que você marcou em cada questão. Deixe sem marcar as que ficaram em branco. ${feitas}/${itens.length} lançadas.</p>
+          <label>Letras em sequência (opcional)<input type="text" id="seq" placeholder="ex.: ABDCA..." autocomplete="off" style="text-transform:uppercase"></label>
+          <div class="lc-grade">${itens.map((_, n) => `<div class="lc-l"><span>${n + 1}</span>${'ABCD'.split('').map((l, p) => `<button class="${resp[n] === p ? 'sel' : ''}" data-l="${n}:${p}">${l}</button>`).join('')}</div>`).join('')}</div>
+          <div class="form-col"><label>Tempo gasto (minutos)<input type="number" id="tmin" min="1" max="600" value="${x.tempoMin || x.min}"></label></div>
+          <div class="acoes"><button class="btn btn-ouro" data-acao="corr">Corrigir</button><a class="btn btn-linha" href="#impressa/${x.id}">Voltar à prova</a></div>
+        </section>`;
+      $('#seq').oninput = e => { const v = e.target.value.toUpperCase().replace(/[^A-D\-_ ]/g, ''); v.split('').slice(0, itens.length).forEach((c, n) => { resp[n] = 'ABCD'.includes(c) ? 'ABCD'.indexOf(c) : null; }); $$('.lc-l').forEach((l, n) => l.querySelectorAll('button').forEach((b, p) => b.classList.toggle('sel', resp[n] === p))); };
+      $('#tmin').onchange = e => { x.tempoMin = Math.max(1, +e.target.value || x.min); salvar(); };
+    };
+    desenhar();
+    app.onclick = e => {
+      const b = e.target.closest('[data-l]');
+      if (b) { const [n, p] = b.dataset.l.split(':').map(Number); resp[n] = resp[n] === p ? null : p; salvar(); b.parentNode.querySelectorAll('button').forEach((y, k) => y.classList.toggle('sel', resp[n] === k)); return; }
+      if (e.target.closest('[data-acao=corr]')) {
+        const br = resp.filter(v => v == null).length;
+        if (br && !confirm(`${br} questão(ões) em branco. Corrigir mesmo assim?`)) return;
+        const tempo = Math.max(1, +$('#tmin').value || x.min) * 60000;
+        const por = {}; let ac = 0;
+        const its = itens.map((it, n) => {
+          const q = IDX[it.id], orig = resp[n] == null ? null : it.ordem[resp[n]], ok = orig === correta(q);
+          const pm = por[q.m] || (por[q.m] = { t: 0, a: 0 }); pm.t++; if (ok) { pm.a++; ac++; }
+          if (orig != null) registrar(it.id, ok);
+          return { id: it.id, ordem: it.ordem, resp: orig };
+        });
+        const r = { id: Date.now(), nome: x.nome, data: Date.now(), total: its.length, acertos: ac, brancos: br, tempo, min: x.min, auto: false, por, itens: its };
+        S.historico.push(r); if (S.historico.length > 60) S.historico.shift();
+        x.corrigida = r.id;
+        salvar(); CONT.somar(); USO.somar(0, 0, 1);
+        navegar('resultado/' + r.id);
       }
     };
   }
