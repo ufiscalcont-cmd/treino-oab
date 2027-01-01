@@ -411,6 +411,7 @@
         <div class="pesos">${MAT.map(m => `<button class="peso" data-estudar="${m.k}"><b>${m.q}</b><span>${esc(m.n)}</span></button>`).join('')}</div>
       </section>`;
     CONT.atualizar();
+    const det = $('.reta-plano'); if (det) det.ontoggle = () => det.open ? sessionStorage.setItem('planoAberto', 1) : sessionStorage.removeItem('planoAberto');
     app.onclick = e => {
       const t = e.target.closest('[data-estudar]');
       if (t) { preSel = [t.dataset.estudar]; sessao = null; navegar('estudar'); return; }
@@ -446,19 +447,48 @@
     foco.forEach(f => { const k = Math.round(n * f.m.q / soma); sel = sel.concat(priorizar(BANCO.filter(q => q.m === f.m.k && (ehOficial(q) || ehSimulador(q)))).slice(0, k)); });
     iniciarSessao(embaralhar(sel));
   }
+  /* plano dia a dia, do início da reta final até a prova, com marcador automático do que foi feito */
+  function resultadoDia(ini, tf) {
+    const k = chaveDia(ini), d = S.diario?.[k] || { t: 0, a: 0 };
+    const sims = S.historico.filter(x => x.data >= ini && x.data < ini + DIA);
+    const sim = sims.filter(x => x.total >= tf.n).pop();
+    const feito = tf.tipo === 'sim' ? !!sim : d.t >= tf.n;
+    let det = '';
+    if (tf.tipo === 'sim' && sim) det = `${sim.acertos}/${sim.total} · ${pct(sim.acertos, sim.total)}%`;
+    else if (d.t) det = `${d.t} quest. · ${pct(d.a, d.t)}%`;
+    const ap = tf.tipo === 'sim' && sim ? sim.acertos / sim.total : d.t ? d.a / d.t : null;
+    return { feito, det, ap, parcial: !feito && d.t > 0, t: d.t };
+  }
+  function htmlPlano(dias) {
+    const hoje = inicioDia(Date.now()), prova = hoje + dias * DIA;
+    const chaves = Object.keys(S.diario || {}).filter(k => S.diario[k].t).map(k => new Date(k + 'T12:00:00').getTime()).map(inicioDia).filter(ms => ms >= prova - 30 * DIA && ms < hoje);
+    const ini = chaves.length ? Math.min(...chaves) : hoje;
+    const linhas = []; let feitos = 0, passados = 0;
+    for (let dia = ini; dia < prova; dia += DIA) {
+      const rest = Math.round((prova - dia) / DIA), tf = tarefaDoDia(rest), r = resultadoDia(dia, tf), dt = new Date(dia);
+      const quando = dia < hoje ? 'passado' : dia === hoje ? 'hoje' : 'futuro';
+      if (quando === 'passado') { passados++; if (r.feito) feitos++; }
+      const cls = r.ap == null ? '' : r.ap >= .6 ? 'bom' : r.ap >= .5 ? 'medio' : 'ruim';
+      const marca = r.feito ? `<span class="pl-m ok">✓</span>` : quando === 'passado' ? `<span class="pl-m nok">✗</span>` : quando === 'hoje' ? `<span class="pl-m hj">${r.parcial ? '…' : '○'}</span>` : `<span class="pl-m fut">○</span>`;
+      const res = r.det ? `<span class="pl-r ${cls}">${r.det}</span>` : quando === 'futuro' ? '<span class="pl-r mudo">a fazer</span>' : quando === 'hoje' ? '<span class="pl-r mudo">hoje</span>' : '<span class="pl-r mudo">não feito</span>';
+      linhas.push(`<li class="pl-${quando}">${marca}<b>${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}</b><span class="pl-t">${tf.t}${tf.tipo !== 'sim' ? ` <small>(${tf.n} q.)</small>` : ''}</span>${res}</li>`);
+    }
+    linhas.push(`<li class="pl-prova"><span class="pl-m">★</span><b>${fmtData(S.config.dataProva).slice(0, 5)}</b><span class="pl-t">Prova. Chegue cedo, com documento e caneta preta transparente.</span><span class="pl-r"></span></li>`);
+    const resumo = passados ? `${feitos} de ${passados} dia(s) cumpridos` : 'começa hoje';
+    return `<details class="reta-plano"${sessionStorage.getItem('planoAberto') ? ' open' : ''}><summary>Ver o plano até a prova <small class="mudo">· ${resumo}</small></summary><ul class="plano">${linhas.join('')}</ul><p class="mudo pl-leg">✓ cumprido · ✗ não cumprido · a porcentagem é o seu acerto no dia (verde a partir de 60%, amarelo de 50% a 59%, vermelho abaixo de 50%).</p></details>`;
+  }
   function htmlRetaFinal(dias) {
     if (!(dias > 0 && dias <= 30)) return '';
     const tf = tarefaDoDia(dias), feita = tarefaFeita(tf), venc = revVencidas().length, foco = prioMaterias().slice(0, 3);
     const btn = feita ? '<span class="ok-tag">✓ feito hoje</span>' : tf.tipo === 'sim' ? `<button class="btn btn-ouro btn-sm" data-reta="sim" data-n="${tf.n}">Começar</button>` : `<button class="btn btn-ouro btn-sm" data-reta="${tf.tipo}" data-n="${tf.n}">Começar</button>`;
-    const prox = [];
-    for (let d = dias; d >= 1 && prox.length < 9; d--) { const t = tarefaDoDia(d), dt = new Date(inicioDia(Date.now()) + (dias - d) * DIA); prox.push(`<li class="${d === dias ? 'hoje' : ''}"><b>${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}</b><span>${t.t}</span></li>`); }
+    const plano = htmlPlano(dias);
     return `<section class="painel reta">
       <div class="painel-topo"><h2>Reta final · hoje</h2><span class="mudo">faltam ${dias} dia(s)</span></div>
       <ol class="reta-hoje">
         <li class="${venc ? '' : 'feito'}"><div><b>Revisões do dia</b><small>${venc ? `${venc} questão(ões) que você errou voltaram para revisão.` : 'Nenhuma revisão pendente hoje.'}</small></div>${venc ? '<button class="btn btn-ouro btn-sm" data-reta="rev">Revisar</button>' : '<span class="ok-tag">✓ em dia</span>'}</li>
         <li class="${feita ? 'feito' : ''}"><div><b>${tf.t}</b><small>${tf.s}${tf.tipo === 'bloco' ? ` Hoje: ${foco.map(f => esc(f.m.n)).join(', ')}.` : ''}</small></div>${btn}</li>
       </ol>
-      <details class="reta-plano"><summary>Ver o plano até a prova</summary><ul>${prox.join('')}<li><b>${fmtData(S.config.dataProva).replace(/\/\d{4}$/, '')}</b><span>Prova. Chegue cedo, com documento e caneta preta transparente.</span></li></ul></details>
+      ${plano}
     </section>`;
   }
 
