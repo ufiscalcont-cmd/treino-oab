@@ -69,6 +69,7 @@
     for (const o of [a.diario || {}, b.diario || {}]) for (const k in o) { if (zd && k < zd) continue; if (!r.diario[k] || o[k].t > r.diario[k].t) r.diario[k] = o[k]; }
     if (!a.diario && !b.diario) delete r.diario;
     r.simAtual = a.simAtual || b.simAtual || null;
+    const ri = [a.retaIni, b.retaIni].filter(Boolean); r.retaIni = ri.length ? Math.min(...ri) : undefined;
     r.config = Object.assign({}, b.config || {}, a.config || {});
     return r;
   }
@@ -461,8 +462,9 @@
   }
   function htmlPlano(dias) {
     const hoje = inicioDia(Date.now()), prova = hoje + dias * DIA;
-    const chaves = Object.keys(S.diario || {}).filter(k => S.diario[k].t).map(k => new Date(k + 'T12:00:00').getTime()).map(inicioDia).filter(ms => ms >= prova - 30 * DIA && ms < hoje);
-    const ini = chaves.length ? Math.min(...chaves) : hoje;
+    // o plano começa no dia em que foi aberto pela primeira vez e fica fixo a partir daí
+    if (!S.retaIni || S.retaIni > hoje || S.retaIni < prova - 30 * DIA) { S.retaIni = hoje; salvar(); }
+    const ini = S.retaIni;
     const linhas = []; let feitos = 0, passados = 0;
     for (let dia = ini; dia < prova; dia += DIA) {
       const rest = Math.round((prova - dia) / DIA), tf = tarefaDoDia(rest), r = resultadoDia(dia, tf), dt = new Date(dia);
