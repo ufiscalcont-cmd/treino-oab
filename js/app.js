@@ -423,6 +423,7 @@ const diasAte = () => diasPlano();
       if (t) { preSel = [t.dataset.estudar]; sessao = null; navegar('estudar'); return; }
       const r = e.target.closest('[data-reta]'); if (!r) return;
       const n = +r.dataset.n;
+      if (r.dataset.reta === 'refazer') { const h = S.historico.find(x => x.id === +r.dataset.id); if (h && confirm('Refazer o simulado de hoje com as mesmas questões e o mesmo tempo? Vale o resultado mais recente no plano.')) refazerSimulado(h); return; }
       if (r.dataset.reta === 'rev') { sessao = null; iniciarSessao(priorizar(revVencidas())); }
       else if (r.dataset.reta === 'bloco') { sessao = null; iniciarBlocoFoco(n); }
       else if (r.dataset.reta === 'leve') { sessao = null; iniciarSessao(priorizar(BANCO.filter(q => q.m === 'etica' && (ehOficial(q) || ehSimulador(q)))).slice(0, n)); }
@@ -488,7 +489,8 @@ const diasAte = () => diasPlano();
     if (!(dias > 0 && dias <= 30)) return '';
     const dp = diasPlano();
     const tf = tarefaDoDia(dp), feita = tarefaFeita(tf), venc = revVencidas().length, foco = prioMaterias().slice(0, 3);
-    const btn = feita ? '<span class="ok-tag">✓ feito hoje</span>' : tf.tipo === 'sim' ? `<button class="btn btn-ouro btn-sm" data-reta="sim" data-n="${tf.n}">Começar</button>` : `<button class="btn btn-ouro btn-sm" data-reta="${tf.tipo}" data-n="${tf.n}">Começar</button>`;
+    const simHoje = tf.tipo === 'sim' && feita ? S.historico.filter(x => x.data >= inicioDia(Date.now()) && x.total >= tf.n).pop() : null;
+    const btn = feita ? `<span class="ok-tag">✓ feito hoje</span>${simHoje ? ` <button class="btn btn-linha btn-sm" data-reta="refazer" data-id="${simHoje.id}">Refazer</button>` : ''}` : tf.tipo === 'sim' ? `<button class="btn btn-ouro btn-sm" data-reta="sim" data-n="${tf.n}">Começar</button>` : `<button class="btn btn-ouro btn-sm" data-reta="${tf.tipo}" data-n="${tf.n}">Começar</button>`;
     const plano = htmlPlano(dp);
     return `<section class="painel reta">
       <div class="painel-topo"><h2>Reta final · hoje</h2><span class="mudo">faltam ${dias} dia(s)</span></div>
@@ -624,6 +626,17 @@ const diasAte = () => diasPlano();
     sel.sort((a, b) => MAP[a.m].ordem - MAP[b.m].ordem);
     const agora = Date.now();
     S.simAtual = { nome, corrigir: !!S.config.corrigirSim, total: sel.length, min, inicio: agora, fim: agora + min * 60000, i: 0, avisos: {}, itens: sel.map(q => ({ id: q.id, ordem: ordemAlt(q), resp: null, marcada: false, riscadas: [] })) };
+    salvar();
+    navegar('simulado');
+  }
+  /* refaz um simulado já entregue: mesmas questões, alternativas reembaralhadas, mesmo tempo */
+  function refazerSimulado(r) {
+    if (S.simAtual) { toast('Há um simulado em andamento. Termine ou desista dele antes de refazer outro.'); return navegar('simulado'); }
+    const qs = r.itens.map(x => IDX[x.id]).filter(Boolean);
+    if (!qs.length) { toast('As questões deste simulado não estão mais no banco.'); return; }
+    const min = r.min || Math.max(1, Math.round(qs.length * ED.duracaoMin / ED.totalQuestoes)), agora = Date.now();
+    const nome = /· refeito$/.test(r.nome) ? r.nome : `${r.nome} · refeito`;
+    S.simAtual = { nome, corrigir: !!S.config.corrigirSim, total: qs.length, min, inicio: agora, fim: agora + min * 60000, i: 0, avisos: {}, itens: qs.map(q => ({ id: q.id, ordem: ordemAlt(q), resp: null, marcada: false, riscadas: [] })) };
     salvar();
     navegar('simulado');
   }
@@ -869,7 +882,7 @@ const diasAte = () => diasPlano();
       </section>
       <section class="painel"><h2>Desempenho por matéria</h2><table class="tab"><thead><tr><th>Matéria</th><th>Acertos</th><th>Aproveitamento</th></tr></thead><tbody>${MAT.filter(m => r.por[m.k]).map(m => { const p = r.por[m.k]; return `<tr><td>${esc(m.n)}</td><td>${p.a}/${p.t}</td><td>${barra(p.a / p.t)}</td></tr>`; }).join('')}</tbody></table></section>
       <section class="painel"><div class="painel-topo"><h2>Correção comentada</h2><select id="fr"><option value="erradas">Erradas e em branco</option><option value="todas">Todas</option><option value="certas">Só as certas</option></select></div><div id="lista-rev"></div></section>
-      <div class="nav-q"><a class="btn btn-linha" href="#simulado">Novo simulado</a>${r.total - r.acertos ? `<button class="btn btn-ouro" data-acao="treinar">Treinar as ${r.total - r.acertos} que errei</button>` : ''}</div>`;
+      <div class="nav-q"><a class="btn btn-linha" href="#simulado">Novo simulado</a><button class="btn btn-linha" data-acao="refazer-sim">Refazer este simulado</button>${r.total - r.acertos ? `<button class="btn btn-ouro" data-acao="treinar">Treinar as ${r.total - r.acertos} que errei</button>` : ''}</div>`;
     const pintar = () => {
       const fv = $('#fr').value;
       const lista = r.itens.map((x, i) => ({ x, i, q: IDX[x.id] })).filter(o => o.q).filter(o => { const ok = o.x.resp === correta(o.q); return fv === 'todas' || (fv === 'erradas' ? !ok : ok); });
@@ -878,6 +891,7 @@ const diasAte = () => diasPlano();
     pintar();
     $('#fr').onchange = pintar;
     app.onclick = e => {
+      if (e.target.closest('[data-acao=refazer-sim]')) { if (confirm('Refazer este simulado com as mesmas questões e o mesmo tempo? As alternativas mudam de ordem.')) refazerSimulado(r); return; }
       if (e.target.closest('[data-acao=treinar]')) iniciarSessao(r.itens.filter(x => IDX[x.id] && x.resp !== correta(IDX[x.id])).map(x => IDX[x.id]));
     };
   }
