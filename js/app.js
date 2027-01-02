@@ -197,7 +197,7 @@
   const card = (t, v, sub) => `<div class="card"><span>${t}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const resumo = (s, n = 95) => s.length > n ? s.slice(0, n).trim() + '…' : s;
   const texto = s => esc(s).replace(/\n/g, '<br>');
-const diasAte = () => Math.ceil((new Date(S.config.dataProva + 'T13:00:00-03:00') - new Date()) / 86400000);
+const diasAte = () => diasPlano();
   // dias de calendário até a prova: o plano e a tarefa do dia usam esta conta, que não muda com a hora do dia
   const diasPlano = () => { const [y, m, d] = S.config.dataProva.split('-').map(Number); return Math.round((new Date(y, m - 1, d) - inicioDia(Date.now())) / 86400000); };
 
