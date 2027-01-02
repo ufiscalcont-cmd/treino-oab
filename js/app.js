@@ -197,7 +197,8 @@
   const card = (t, v, sub) => `<div class="card"><span>${t}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const resumo = (s, n = 95) => s.length > n ? s.slice(0, n).trim() + '…' : s;
   const texto = s => esc(s).replace(/\n/g, '<br>');
-  const diasAte = () => Math.ceil((new Date(S.config.dataProva + 'T13:00:00-03:00') - new Date()) / 86400000);
+  // dias de calendário até a prova (não depende da hora do dia, para o plano não mudar de manhã para a tarde)
+  const diasAte = () => { const [y, m, d] = S.config.dataProva.split('-').map(Number); return Math.round((new Date(y, m - 1, d) - inicioDia(Date.now())) / 86400000); };
 
   function resumoGeral() {
     let t = 0, a = 0, vistas = 0;
